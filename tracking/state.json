@@ -1,62 +1,62 @@
 {
-  "policy": "weights_offset",
+  "policy": "static",
   "weights": {
-    "hybrid": 0.5439,
+    "hybrid": 0.5,
     "nn": 0.4,
-    "sim": 0.0561
+    "sim": 0.1
   },
-  "offset": -0.096,
+  "offset": 0.0,
   "model_version": "v2: 68 features, trained on 2021-22 to 2025-26",
   "model_cutoff": "2026-06-30",
-  "policy_reason": "Replaying 4,979 predictions day by day, 'weights + offset' beat the fixed weights by 0.0027 points per game (uncertainty +/-0.0027). The gain is bigger than its uncertainty, so it is switched on.",
+  "policy_reason": "Replaying 6,342 predictions day by day, the best adaptive option changed the error by -0.0015 points per game (uncertainty +/-0.0022). That is not a clear win, so the fixed weights stay. No change is made without evidence.",
   "tier_offsets": {
     "bench": 0.0,
     "mid": 0.0,
     "star": 0.0
   },
   "suggested_weights": {
-    "hybrid": 0.5439,
+    "hybrid": 0.5463,
     "nn": 0.4,
-    "sim": 0.0561
+    "sim": 0.0537
   },
-  "suggested_offset": -0.096,
+  "suggested_offset": -0.037,
   "suggested_tier_offsets": {
-    "bench": -0.081,
-    "mid": -0.101,
-    "star": 0.071
+    "bench": -0.061,
+    "mid": 0.007,
+    "star": 0.036
   },
   "walk_forward": [
     {
       "policy": "Fixed weights 0.5/0.4/0.1",
-      "MAE": 4.3713,
+      "MAE": 4.3632,
       "vs fixed": 0.0,
       "SE": 0.0
     },
     {
       "policy": "Adaptive weights",
-      "MAE": 4.3713,
-      "vs fixed": -0.0,
-      "SE": 0.0005
+      "MAE": 4.3634,
+      "vs fixed": 0.0001,
+      "SE": 0.0004
     },
     {
       "policy": "Adaptive weights + one bias fix",
-      "MAE": 4.3685,
-      "vs fixed": -0.0027,
-      "SE": 0.0027
+      "MAE": 4.3618,
+      "vs fixed": -0.0015,
+      "SE": 0.0022
     },
     {
       "policy": "Adaptive weights + bias fix per tier",
-      "MAE": 4.3688,
-      "vs fixed": -0.0024,
-      "SE": 0.0019
+      "MAE": 4.362,
+      "vs fixed": -0.0012,
+      "SE": 0.0016
     },
     {
       "policy": "Adaptive, NO shrinkage (for comparison)",
-      "MAE": 4.3699,
-      "vs fixed": -0.0014,
-      "SE": 0.0054
+      "MAE": 4.3634,
+      "vs fixed": 0.0002,
+      "SE": 0.0043
     }
   ],
-  "n_graded_at_update": 5561,
-  "updated_on": "2026-11-24"
+  "n_graded_at_update": 6924,
+  "updated_on": "2026-12-04"
 }

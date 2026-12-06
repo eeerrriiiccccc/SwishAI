@@ -542,6 +542,29 @@ Unregister-ScheduledTask -TaskName "SwishAI Daily"   # stop the automatic runs
 
 ---
 
+## Phase 12: The SwishAI app
+
+`src/app.py` + `src/app.html` turn the daily loop into a window you open (desktop / Start-menu shortcut "SwishAI").
+Opening it:
+
+1. runs the daily loop in the background (download, grade the last games, review, predict the next game day),
+2. shows every player expected to play on the next game day with his predicted points and 80% range,
+3. shows how the last graded night went (average miss, share inside the range, biggest misses and the reason for each)
+   and what the review concluded,
+4. has a chat bar: type a name (`lebron`, `wemby`, `how many will Curry score?`) to get that player's prediction.
+   Players on the next game day get the **official pick** (saved and graded later); others get a **preview** of
+   their team's next game, built the same way but not saved.
+
+It is a small local web server (`127.0.0.1:8765`, not reachable from other computers) shown in an Edge app window;
+it quits about 90 seconds after the window is closed.
+
+```powershell
+.venv\Scripts\python.exe -m src.app                 # open the app
+.venv\Scripts\python.exe -m src.app --no-update     # open it without running the daily loop
+```
+
+---
+
 ## Using the predictor
 
 ```powershell

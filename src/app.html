@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SwishAI</title>
+<style>
+  :root {
+    --bg: #0f1420; --panel: #171e2e; --panel2: #1d2638; --line: #2a3550;
+    --text: #e8ecf4; --muted: #8d98b0; --accent: #ff8a3d; --accent2: #ffb27a;
+    --good: #3ecf8e; --bad: #ff6b6b; --blue: #6ea8ff;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
+  .app { display: grid; grid-template-columns: minmax(0, 1fr) 400px; height: 100vh; }
+  main { overflow-y: auto; padding: 22px 26px 40px; }
+  header { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; }
+  .logo { width: 38px; height: 38px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #ffa45c, #e2621b);
+    position: relative; flex: none; box-shadow: 0 0 0 2px #0003 inset; }
+  .logo::before, .logo::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 2px solid #2b1407aa; }
+  .logo::before { clip-path: inset(0 48% 0 48%); }
+  .logo::after { clip-path: inset(48% 0 48% 0); }
+  h1 { font-size: 22px; margin: 0; letter-spacing: .3px; }
+  h1 span { color: var(--accent); }
+  .sub { color: var(--muted); font-size: 12.5px; }
+  .status { margin-left: auto; display: flex; align-items: center; gap: 10px; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 999px; padding: 6px 8px 6px 14px; font-size: 12.5px; max-width: 55%; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; }
+  .dot.running { background: var(--accent); animation: pulse 1s infinite alternate; }
+  .dot.done { background: var(--good); } .dot.error { background: var(--bad); }
+  @keyframes pulse { to { opacity: .3; } }
+  button { font: inherit; cursor: pointer; border: 1px solid var(--line); background: var(--panel2); color: var(--text);
+    border-radius: 999px; padding: 4px 12px; }
+  button:hover { border-color: var(--accent); }
+  button:disabled { opacity: .5; cursor: default; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; margin-bottom: 18px; }
+  h2 { font-size: 16px; margin: 0 0 4px; } .h2row { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .h2row .sub { flex: 1; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 14px 0 4px; }
+  .stat { background: var(--panel2); border-radius: 10px; padding: 10px 14px; }
+  .stat b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
+  .stat small { color: var(--muted); }
+  .games { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+  .chip { background: var(--panel2); border: 1px solid var(--line); border-radius: 999px; padding: 3px 11px; font-size: 12.5px; cursor: pointer; }
+  .chip.on { border-color: var(--accent); color: var(--accent2); }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th { text-align: left; color: var(--muted); font-weight: 600; font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  td { padding: 7px 8px; border-bottom: 1px solid #222b40; }
+  tr.click { cursor: pointer; } tr.click:hover td { background: #1f2940; }
+  .num { text-align: right; } .pred { font-weight: 700; color: var(--accent2); }
+  .range { position: relative; height: 8px; background: #263049; border-radius: 4px; min-width: 140px; }
+  .range i { position: absolute; top: 0; bottom: 0; background: #ff8a3d55; border-radius: 4px; }
+  .range em { position: absolute; top: -3px; width: 3px; height: 14px; background: var(--accent); border-radius: 2px; }
+  .range u { position: absolute; top: -4px; width: 9px; height: 9px; margin-left: -4px; margin-top: 3px; border-radius: 50%;
+    background: var(--blue); text-decoration: none; }
+  .pos { color: var(--good); } .neg { color: var(--bad); }
+  .more { margin-top: 10px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  @media (max-width: 1250px) { .two { grid-template-columns: 1fr; } }
+  ul.learn { margin: 10px 0 0; padding-left: 18px; } ul.learn li { margin-bottom: 7px; }
+  details { margin-top: 10px; color: var(--muted); font-size: 12px; }
+  details pre { white-space: pre-wrap; background: var(--panel2); padding: 10px; border-radius: 8px; }
+  .empty { color: var(--muted); padding: 10px 0; }
+
+  /* chat */
+  aside { border-left: 1px solid var(--line); background: #121828; display: flex; flex-direction: column; height: 100vh; }
+  aside .top { padding: 18px 18px 10px; border-bottom: 1px solid var(--line); }
+  .msgs { flex: 1; overflow-y: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+  .msg { max-width: 92%; padding: 9px 13px; border-radius: 14px; }
+  .msg.me { align-self: flex-end; background: var(--accent); color: #1b0e04; border-bottom-right-radius: 4px; }
+  .msg.bot { align-self: flex-start; background: var(--panel2); border: 1px solid var(--line); border-bottom-left-radius: 4px; }
+  .msg.card { width: 92%; }
+  .big { font-size: 40px; font-weight: 800; color: var(--accent2); line-height: 1; margin: 6px 0 2px; }
+  .tag { display: inline-block; font-size: 11px; padding: 1px 8px; border-radius: 999px; margin-left: 6px; vertical-align: middle; }
+  .tag.official { background: #3ecf8e22; color: var(--good); border: 1px solid #3ecf8e55; }
+  .tag.preview { background: #6ea8ff22; color: var(--blue); border: 1px solid #6ea8ff55; }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin-top: 10px; font-size: 13px; }
+  .kv span:nth-child(odd) { color: var(--muted); }
+  .note { margin-top: 8px; font-size: 12.5px; color: #ffd27a; }
+  .mini { font-size: 12.5px; margin-top: 8px; } .mini td { padding: 3px 6px; }
+  .typing span { display: inline-block; width: 6px; height: 6px; margin: 0 2px; border-radius: 50%; background: var(--muted);
+    animation: pulse .6s infinite alternate; } .typing span:nth-child(2) { animation-delay: .2s; } .typing span:nth-child(3) { animation-delay: .4s; }
+  form { display: flex; gap: 8px; padding: 12px 14px 16px; border-top: 1px solid var(--line); }
+  input { flex: 1; font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line);
+    border-radius: 999px; padding: 10px 16px; outline: none; }
+  input:focus { border-color: var(--accent); }
+  form button { background: var(--accent); color: #1b0e04; border: none; font-weight: 700; padding: 0 18px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <main>
+    <header>
+      <div class="logo"></div>
+      <div><h1>Swish<span>AI</span></h1><div class="sub" id="modelv">NBA points predictions that learn every day</div></div>
+      <div class="status"><div class="dot" id="dot"></div><div id="statusText">Starting ...</div>
+        <button id="refresh" title="Run the daily update again">Update</button></div>
+    </header>
+
+    <section>
+      <div class="h2row"><h2 id="nextTitle">Next game day</h2>
+        <div class="sub" id="nextSub"></div>
+        <input id="filter" placeholder="Filter players or teams" style="flex:0 0 220px;padding:6px 14px">
+      </div>
+      <div class="games" id="games"></div>
+      <div id="picks"></div>
+    </section>
+
+    <div class="two">
+      <section>
+        <h2 id="yTitle">Yesterday's results</h2>
+        <div class="sub">Every prediction is graded once the real box score is in.</div>
+        <div class="stats" id="yStats"></div>
+        <div id="yTop"></div>
+      </section>
+      <section>
+        <h2>What SwishAI learned</h2>
+        <div class="sub">Each update compares its predictions with what really happened before making new ones.</div>
+        <ul class="learn" id="learned"></ul>
+        <div id="worst"></div>
+      </section>
+    </div>
+
+    <section>
+      <h2>Season so far</h2>
+      <div class="stats" id="season"></div>
+      <details><summary>Last update log</summary><pre id="log">(no update yet)</pre></details>
+    </section>
+  </main>
+
+  <aside>
+    <div class="top"><h2>Ask SwishAI</h2>
+      <div class="sub">Type an NBA player's name to get his predicted points.</div></div>
+    <div class="msgs" id="msgs"></div>
+    <form id="ask"><input id="q" autocomplete="off" placeholder="e.g. LeBron James, wemby, curry ..."><button>Ask</button></form>
+  </aside>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const f1 = x => x == null ? "–" : (+x).toFixed(1);
+const signed = x => x == null ? "–" : (x > 0 ? "+" : "") + (+x).toFixed(1);
+const pct = x => x == null ? "–" : Math.round(x * 100) + "%";
+const dayName = d => {
+  if (!d) return "";
+  const t = new Date(d + "T12:00:00"), now = new Date(); now.setHours(12, 0, 0, 0);
+  const diff = Math.round((t - now) / 864e5);
+  const label = t.toLocaleDateString(undefined, {weekday: "long", month: "short", day: "numeric"});
+  return diff === 0 ? "Tonight, " + label : diff === 1 ? "Tomorrow, " + label : label;
+};
+const vs = p => `${esc(p.team)} ${p.home ? "vs" : "@"} ${esc(p.opp)}`;
+
+function rangeBar(p, max, actual) {
+  const pos = v => Math.max(0, Math.min(100, v / max * 100));
+  return `<div class="range"><i style="left:${pos(p.low)}%;width:${pos(p.high) - pos(p.low)}%"></i>` +
+         `<em style="left:${pos(p.pred)}%"></em>` + (actual != null ? `<u style="left:${pos(actual)}%"></u>` : "") + `</div>`;
+}
+
+let overviewData = null, showAll = false, teamFilter = null;
+
+function renderPicks() {
+  const d = overviewData; if (!d) return;
+  const q = $("filter").value.trim().toLowerCase();
+  let picks = d.picks.filter(p => (!teamFilter || p.team === teamFilter || p.opp === teamFilter) &&
+    (!q || p.player.toLowerCase().includes(q) || p.team.toLowerCase().includes(q) || p.opp.toLowerCase().includes(q)));
+  const total = picks.length, limited = !showAll && !q && !teamFilter && total > 15;
+  if (limited) picks = picks.slice(0, 15);
+  if (!d.picks.length) { $("picks").innerHTML = `<div class="empty">No predictions waiting yet. They appear after the update finishes (or when the next games are on the schedule).</div>`; return; }
+  const max = Math.max(40, ...picks.map(p => p.high || 0));
+  $("picks").innerHTML = `<table><tr><th>Player</th><th>Game</th><th class="num">Predicted</th><th>80% range</th><th class="num">Exp. min</th><th class="num">Season avg</th></tr>` +
+    picks.map(p => `<tr class="click" data-name="${esc(p.player)}"><td>${esc(p.player)}</td><td>${vs(p)}</td>
+      <td class="num pred">${f1(p.pred)}</td><td><div style="display:flex;gap:8px;align-items:center">${rangeBar(p, max)}<small class="sub">${Math.round(p.low)}–${Math.round(p.high)}</small></div></td>
+      <td class="num">${f1(p.minutes)}</td><td class="num">${f1(p.season_avg)}</td></tr>`).join("") + `</table>` +
+    (limited ? `<button class="more" id="showAll">Show all ${total} players</button>` :
+      (showAll && !q && !teamFilter ? `<button class="more" id="showAll">Show top 15 only</button>` : ""));
+  const b = $("showAll"); if (b) b.onclick = () => { showAll = !showAll; renderPicks(); };
+  document.querySelectorAll("tr.click").forEach(tr => tr.onclick = () => ask(tr.dataset.name));
+}
+
+function render(d) {
+  overviewData = d;
+  $("modelv").textContent = "Model: " + (d.model_version || "?");
+  $("nextTitle").textContent = d.next_day ? "Predictions: " + dayName(d.next_day) : "Next game day";
+  $("nextSub").textContent = d.picks.length ? `${d.picks.length} players expected to play in ${d.games.length} game${d.games.length === 1 ? "" : "s"}. Click a row for details.` : "";
+  $("games").innerHTML = d.games.map(g => `<span class="chip ${teamFilter === g.home ? "on" : ""}" data-team="${g.home}">${esc(g.away)} @ ${esc(g.home)}</span>`).join("");
+  document.querySelectorAll(".chip[data-team]").forEach(c => c.onclick = () => { teamFilter = teamFilter === c.dataset.team ? null : c.dataset.team; render(overviewData); });
+  renderPicks();
+
+  const y = d.yesterday;
+  if (y) {
+    $("yTitle").textContent = "Results: " + dayName(y.date).replace(/^(Tonight|Tomorrow), /, "");
+    $("yStats").innerHTML = [
+      [y.n, "players graded"], [f1(y.mae) + " pts", "average miss"],
+      [pct(y.within5), "within 5 points"], [pct(y.inside), "inside the 80% range"]]
+      .map(([b, s]) => `<div class="stat"><b>${b}</b><small>${s}</small></div>`).join("");
+    const max = Math.max(40, ...y.top.map(p => Math.max(p.high, p.pts || 0)));
+    $("yTop").innerHTML = `<table style="margin-top:12px"><tr><th>Top expected scorers</th><th class="num">Pred</th><th>Range · <span style="color:var(--blue)">●</span> actual</th><th class="num">Actual</th><th class="num" title="actual minus predicted">Diff</th></tr>` +
+      y.top.map(p => `<tr class="click" data-name="${esc(p.player)}"><td>${esc(p.player)} <small class="sub">${vs(p)}</small></td><td class="num pred">${f1(p.pred)}</td>
+        <td>${rangeBar(p, max, p.pts)}</td><td class="num">${p.pts ?? "–"}</td><td class="num ${p.miss > 0 ? "pos" : "neg"}">${signed(p.miss)}</td></tr>`).join("") + `</table>`;
+    $("worst").innerHTML = `<table style="margin-top:12px"><tr><th>Biggest misses</th><th class="num">Pred</th><th class="num">Actual</th><th>Main reason</th></tr>` +
+      y.worst.map(p => `<tr class="click" data-name="${esc(p.player)}"><td>${esc(p.player)}</td><td class="num">${f1(p.pred)}</td><td class="num">${p.pts}</td><td><small>${esc(p.reason)}</small></td></tr>`).join("") + `</table>`;
+    document.querySelectorAll("tr.click").forEach(tr => tr.onclick = () => ask(tr.dataset.name));
+  } else {
+    $("yStats").innerHTML = `<div class="empty">No graded games yet.</div>`;
+  }
+  $("learned").innerHTML = (d.learned || []).map(x => `<li>${esc(x)}</li>`).join("") || `<li class="empty">Nothing yet.</li>`;
+  const s = d.season;
+  $("season").innerHTML = s ? [
+    [s.n.toLocaleString(), `predictions graded over ${s.days} game days`],
+    [f1(s.mae) + " pts", "SwishAI average miss"],
+    [f1(s.baseline_mae) + " pts", "simple average (no ML), for comparison"],
+    [signed(s.baseline_mae - s.mae) + " pts", "how much closer SwishAI is per player"]]
+    .map(([b, t]) => `<div class="stat"><b>${b}</b><small>${t}</small></div>`).join("") : "";
+}
+
+function renderStatus(st) {
+  $("dot").className = "dot " + st.state;
+  $("statusText").textContent = st.message + (st.finished && st.state !== "running" ? ` (${st.finished})` : "");
+  $("refresh").disabled = st.state === "running";
+  if (st.log && st.log.length) $("log").textContent = st.log.join("\n");
+}
+
+async function loadOverview() {
+  const r = await fetch("/api/overview"); const d = await r.json();
+  render(d); renderStatus(d.status);
+}
+
+let lastState = null;
+async function poll() {
+  try {
+    const st = await (await fetch("/api/status")).json();
+    renderStatus(st);
+    if (lastState === "running" && st.state !== "running") loadOverview();
+    lastState = st.state;
+  } catch (e) {
+    $("statusText").textContent = "The SwishAI server stopped. Close this window and open the app again.";
+    $("dot").className = "dot error";
+  }
+}
+
+// ---------------------------------------------------------------- chat
+function addMsg(html, cls) {
+  const m = document.createElement("div"); m.className = "msg " + cls; m.innerHTML = html;
+  $("msgs").appendChild(m); $("msgs").scrollTop = $("msgs").scrollHeight; return m;
+}
+
+function card(a) {
+  if (a.kind === "help") return "Type a player's name, like <b>Jayson Tatum</b>, <b>wemby</b> or <b>how many will Curry score?</b>";
+  if (a.kind === "error") return "Something went wrong: " + esc(a.error);
+  if (a.kind === "not_found") return `I couldn't find a current NBA player called <b>${esc(a.query)}</b>. Check the spelling, or try the last name only.`;
+  if (a.kind === "choose") return `Which one did you mean?<div class="games">` +
+    a.options.map(o => `<span class="chip" data-name="${esc(o.name)}">${esc(o.name)} · ${esc(o.team)}</span>`).join("") + `</div>`;
+  let h = `<b>${esc(a.player)}</b> <small class="sub">${esc(a.team)}</small>`;
+  if (a.kind === "no_game") return h + `<div class="note">No upcoming game found on the schedule for ${esc(a.team)}.</div>` + recent(a);
+  h += a.kind === "official" ? `<span class="tag official">official pick</span>` : `<span class="tag preview">preview</span>`;
+  h += `<div class="sub">${dayName(a.date)} · ${vs(a)}</div>`;
+  h += `<div class="big">${f1(a.pred)} <span style="font-size:15px;color:var(--muted);font-weight:500">points</span></div>`;
+  h += `<div class="kv"><span>80% range</span><span>${Math.round(a.low)} – ${Math.round(a.high)} points</span>
+        <span>Expected minutes</span><span>${f1(a.minutes)}</span><span>Season average</span><span>${f1(a.season_avg)} ppg</span>`;
+  if (a.chances) h += `<span>Chance of</span><span>${Object.entries(a.chances).map(([t, p]) => `${t}+: <b>${pct(p)}</b>`).join(" · ")}</span>`;
+  h += `</div>`;
+  if (a.note) h += `<div class="note">${esc(a.note)}</div>`;
+  h += `<div class="sub" style="margin-top:6px">${a.kind === "official"
+      ? "Saved before tip-off; it will be graded after the game and feed tomorrow's review."
+      : "Not saved: the official pick is made once his game is next on the schedule, with the latest injury report."}</div>`;
+  return h + recent(a);
+}
+
+function recent(a) {
+  let h = "";
+  if (a.last5 && a.last5.length) h += `<div class="mini"><span class="sub">Last ${a.last5.length} games:</span> ${a.last5.map(x => `<b>${x}</b>`).join(", ")} <span class="sub">(most recent first)</span></div>`;
+  if (a.history && a.history.length) {
+    h += `<table class="mini"><tr><th>SwishAI's recent picks</th><th class="num">Pred</th><th class="num">Actual</th></tr>` +
+      a.history.slice().reverse().map(r => `<tr><td>${esc(r.date)} vs ${esc(r.opp)}</td><td class="num">${f1(r.pred)}</td><td class="num">${r.actual}</td></tr>`).join("") + `</table>`;
+    h += `<div class="sub">Average miss for him this season: ${f1(a.player_mae)} pts over ${a.n_graded} games.</div>`;
+  }
+  return h;
+}
+
+async function ask(q) {
+  q = (q || "").trim(); if (!q) return;
+  addMsg(esc(q), "me");
+  const wait = addMsg(`<span class="typing"><span></span><span></span><span></span></span> <small class="sub">thinking ...</small>`, "bot");
+  try {
+    const a = await (await fetch("/api/ask?q=" + encodeURIComponent(q))).json();
+    wait.innerHTML = card(a);
+    if (a.kind === "official" || a.kind === "preview" || a.kind === "no_game") wait.classList.add("card");
+    wait.querySelectorAll(".chip[data-name]").forEach(c => c.onclick = () => ask(c.dataset.name));
+  } catch (e) {
+    wait.innerHTML = "Could not reach the SwishAI server. Close this window and open the app again.";
+  }
+  $("msgs").scrollTop = $("msgs").scrollHeight;
+}
+
+$("ask").onsubmit = e => { e.preventDefault(); const q = $("q").value; $("q").value = ""; ask(q); };
+$("filter").oninput = renderPicks;
+$("refresh").onclick = async () => { await fetch("/api/refresh"); lastState = "running"; poll(); };
+addMsg(card({kind: "help"}), "bot");
+loadOverview().then(() => { lastState = overviewData.status.state; });
+setInterval(poll, 3000);
+$("q").focus();
+</script>
+</body>
+</html>
