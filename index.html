@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SwishAI: live NBA points forecasts, graded every night</title>
+<meta name="description" content="A machine-learning model predicts every NBA player's points before tip-off, then grades itself in public.">
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
+  --grid: #e7e7e7; --axis: #c2c2c2; --s1: #257de0; --s2: #f47230; --good: #006c10;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root { color-scheme: dark; --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+          --grid: #303030; --axis: #474747; --s1: #338ced; --s2: #e76624; --good: #53c556; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.55 var(--font); }
+main { max-width: 980px; margin: 0 auto; padding: 32px 20px 64px; }
+h1 { font-size: 30px; margin: 0 0 4px; letter-spacing: -0.01em; }
+h2 { font-size: 19px; margin: 40px 0 4px; }
+.sub { color: var(--ink-2); }
+.card { background: var(--surface); border: 1px solid var(--grid); border-radius: 10px; padding: 18px 20px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-top: 22px; }
+.tile .label { color: var(--ink-2); font-size: 13px; }
+.tile .value { font-size: 28px; font-weight: 600; font-variant-numeric: tabular-nums; margin: 2px 0; }
+.tile .note { color: var(--ink-2); font-size: 13px; }
+.up { color: var(--good); font-weight: 600; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 14px; }
+th { text-align: left; color: var(--ink-2); font-weight: 500; border-bottom: 1px solid var(--axis); padding: 6px 8px; }
+td { padding: 6px 8px; border-bottom: 1px solid var(--grid); }
+td.n, th.n { text-align: right; }
+.scroll { overflow-x: auto; }
+.legend { display: flex; gap: 18px; color: var(--ink-2); font-size: 13px; margin: 8px 0 4px; }
+.key { display: inline-block; width: 16px; height: 2px; vertical-align: middle; margin-right: 6px; border-radius: 1px; }
+#chart { position: relative; }
+#chart svg { display: block; width: 100%; height: auto; }
+.tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--axis);
+       border-radius: 8px; padding: 8px 10px; font-size: 13px; box-shadow: 0 4px 14px #0002; display: none; white-space: nowrap; }
+.tip .row { display: flex; align-items: center; gap: 6px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+details { margin-top: 10px; color: var(--ink-2); font-size: 14px; }
+ol.lessons { padding-left: 20px; } ol.lessons li { margin: 10px 0; }
+footer { margin-top: 48px; color: var(--ink-2); font-size: 13px; }
+a { color: var(--s1); }
+.hit { color: var(--good); font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+  <h1>SwishAI</h1>
+  <div class="sub">A machine-learning model predicts how many points every NBA player will score, before tip-off,
+    then grades itself in public. Updated <span id="updated"></span>.</div>
+
+  <div class="tiles" id="tiles"></div>
+
+  <h2>Accuracy over the season</h2>
+  <div class="sub">Average points missed per player, over the last 7 game days (lower is better).</div>
+  <div class="card" style="margin-top:10px">
+    <div class="legend"><span><span class="key" style="background:var(--s1)"></span>SwishAI</span>
+      <span><span class="key" style="background:var(--s2)"></span>Simple weighted average (no machine learning)</span></div>
+    <div id="chart"><div class="tip" id="tip"></div></div>
+    <details><summary>Show as a table</summary><div class="scroll" id="trendTable"></div></details>
+  </div>
+
+  <h2 id="nextTitle">Next game day</h2>
+  <div class="sub">Top expected scorers. The range holds 80% of outcomes: one game in five lands outside it, by design.</div>
+  <div class="card scroll" style="margin-top:10px" id="picks"></div>
+
+  <h2 id="lastTitle">Last night</h2>
+  <div class="sub" id="lastSub"></div>
+  <div class="card scroll" style="margin-top:10px" id="last"></div>
+
+  <h2>What this project taught me</h2>
+  <ol class="lessons"><li><b>Leakage is the real enemy.</b> Same-game stats (minutes, shots) predict points almost perfectly, but aren&#x27;t known before tip-off. Every input uses only earlier games, and an automated test scrambles the future to prove it.</li><li><b>Most of the error is luck.</b> Splitting each miss into minutes, shot volume and shooting shows that even perfect knowledge of minutes and shot count would leave about 2.6 points of error: hot and cold shooting nights nobody can predict.</li><li><b>Very different models agree to within 0.01 points.</b> Linear regression + LightGBM, a neural-net ensemble and a Monte Carlo simulation all land within a hundredth of a point of each other. When different models agree that closely, the inputs are the limit, not the model.</li><li><b>Retraining mid-season did nothing.</b> A fair test (train without last week, score last week) showed no gain: this season&#x27;s games were 3% of the training data. A change only goes live if it beats the old way by more than its uncertainty.</li><li><b>The betting market&#x27;s game lines added nothing.</b> Five seasons of over/unders and spreads, as inputs, changed the error by less than its uncertainty. Our own pace, ratings and &#x27;who is missing&#x27; inputs already knew it.</li><li><b>The sportsbook still wins, narrowly.</b> On the same players, the closing points line misses by about 2% less than SwishAI. It is set minutes before tip-off, with late news; SwishAI&#x27;s picks are made earlier. This is a measuring stick, not betting advice.</li></ol>
+
+  <footer>Built from scratch in Python (NumPy, LightGBM, PyTorch): 131,000 player-games from five seasons,
+    68 pre-game inputs. Code, methods and the full daily report: <a id="repo"></a>.
+    Forecasts for interest only; not betting advice.</footer>
+</main>
+<script>
+const D = {"updated": "December 8, 2026, 1:19 AM", "repo": "https://github.com/eeerrriiiccccc/SwishAI", "kpi": {"graded": 7211, "days": 47, "mae": 4.39, "mae_base": 4.75, "better": 7.7, "inside": 84.0, "line_games": 4792, "mae_line_ours": 4.99, "mae_line_book": 4.88}, "trend": [{"date": "2026-10-22", "ours": 4.656, "base": 5.36, "n": 330}, {"date": "2026-10-23", "ours": 4.62, "base": 5.323, "n": 582}, {"date": "2026-10-24", "ours": 4.597, "base": 5.22, "n": 731}, {"date": "2026-10-25", "ours": 4.603, "base": 5.201, "n": 872}, {"date": "2026-10-26", "ours": 4.488, "base": 5.112, "n": 1056}, {"date": "2026-10-27", "ours": 4.476, "base": 5.083, "n": 1079}, {"date": "2026-10-28", "ours": 4.387, "base": 4.972, "n": 1082}, {"date": "2026-10-29", "ours": 4.444, "base": 5.001, "n": 1103}, {"date": "2026-10-30", "ours": 4.417, "base": 4.914, "n": 1065}, {"date": "2026-10-31", "ours": 4.479, "base": 4.997, "n": 1069}, {"date": "2026-11-01", "ours": 4.441, "base": 4.949, "n": 1011}, {"date": "2026-11-02", "ours": 4.467, "base": 4.962, "n": 1139}, {"date": "2026-11-04", "ours": 4.389, "base": 4.88, "n": 1355}, {"date": "2026-11-05", "ours": 4.376, "base": 4.889, "n": 1175}, {"date": "2026-11-06", "ours": 4.369, "base": 4.886, "n": 1307}, {"date": "2026-11-07", "ours": 4.318, "base": 4.826, "n": 1245}, {"date": "2026-11-08", "ours": 4.219, "base": 4.725, "n": 1251}, {"date": "2026-11-09", "ours": 4.22, "base": 4.743, "n": 1347}, {"date": "2026-11-10", "ours": 4.197, "base": 4.685, "n": 1175}, {"date": "2026-11-11", "ours": 4.208, "base": 4.664, "n": 1093}, {"date": "2026-11-12", "ours": 4.234, "base": 4.682, "n": 1132}, {"date": "2026-11-13", "ours": 4.311, "base": 4.709, "n": 1131}, {"date": "2026-11-14", "ours": 4.299, "base": 4.719, "n": 1083}, {"date": "2026-11-15", "ours": 4.454, "base": 4.797, "n": 1122}, {"date": "2026-11-16", "ours": 4.444, "base": 4.743, "n": 1120}, {"date": "2026-11-17", "ours": 4.485, "base": 4.771, "n": 1081}, {"date": "2026-11-18", "ours": 4.447, "base": 4.736, "n": 1135}, {"date": "2026-11-19", "ours": 4.402, "base": 4.666, "n": 1134}, {"date": "2026-11-20", "ours": 4.352, "base": 4.594, "n": 1124}, {"date": "2026-11-21", "ours": 4.434, "base": 4.639, "n": 1146}, {"date": "2026-11-22", "ours": 4.384, "base": 4.606, "n": 1097}, {"date": "2026-11-23", "ours": 4.387, "base": 4.617, "n": 1142}, {"date": "2026-11-24", "ours": 4.365, "base": 4.59, "n": 1110}, {"date": "2026-11-25", "ours": 4.4, "base": 4.597, "n": 1024}, {"date": "2026-11-27", "ours": 4.316, "base": 4.532, "n": 1165}, {"date": "2026-11-28", "ours": 4.273, "base": 4.46, "n": 1089}, {"date": "2026-11-29", "ours": 4.246, "base": 4.421, "n": 1170}, {"date": "2026-11-30", "ours": 4.194, "base": 4.399, "n": 1166}, {"date": "2026-12-01", "ours": 4.229, "base": 4.392, "n": 1103}, {"date": "2026-12-02", "ours": 4.313, "base": 4.488, "n": 1262}, {"date": "2026-12-03", "ours": 4.348, "base": 4.515, "n": 1137}, {"date": "2026-12-04", "ours": 4.52, "base": 4.659, "n": 945}, {"date": "2026-12-05", "ours": 4.47, "base": 4.666, "n": 889}, {"date": "2026-12-06", "ours": 4.455, "base": 4.685, "n": 828}, {"date": "2026-12-07", "ours": 4.519, "base": 4.7, "n": 775}], "next_day": "2026-12-08", "picks": [{"player": "Victor Wembanyama", "team": "SAS", "opp": "MEM", "home": 0, "pts": 27.2, "lo": 16, "hi": 40, "reb": 11.5, "ast": 2.7, "fg3m": 1.5}, {"player": "Jayson Tatum", "team": "BOS", "opp": "ATL", "home": 0, "pts": 24.9, "lo": 14, "hi": 35, "reb": 7.1, "ast": 6.3, "fg3m": 2.4}, {"player": "Jalen Johnson", "team": "ATL", "opp": "BOS", "home": 1, "pts": 19.4, "lo": 11, "hi": 30, "reb": 8.9, "ast": 5.8, "fg3m": 1.2}, {"player": "Ty Jerome", "team": "MEM", "opp": "SAS", "home": 1, "pts": 19.1, "lo": 10, "hi": 30, "reb": 3.5, "ast": 4.4, "fg3m": 2.0}, {"player": "Nickeil Alexander-Walker", "team": "ATL", "opp": "BOS", "home": 1, "pts": 17.9, "lo": 9, "hi": 29, "reb": 2.7, "ast": 2.3, "fg3m": 2.8}, {"player": "Paul George", "team": "BOS", "opp": "ATL", "home": 0, "pts": 17.1, "lo": 8, "hi": 27, "reb": 4.9, "ast": 3.3, "fg3m": 2.3}, {"player": "Dylan Harper", "team": "SAS", "opp": "MEM", "home": 0, "pts": 16.4, "lo": 8, "hi": 26, "reb": 4.6, "ast": 3.7, "fg3m": 0.9}, {"player": "Stephon Castle", "team": "SAS", "opp": "MEM", "home": 0, "pts": 15.7, "lo": 8, "hi": 26, "reb": 5.3, "ast": 6.1, "fg3m": 1.8}, {"player": "Cedric Coward", "team": "MEM", "opp": "SAS", "home": 1, "pts": 14.3, "lo": 7, "hi": 24, "reb": 6.8, "ast": 2.8, "fg3m": 1.7}, {"player": "Payton Pritchard", "team": "BOS", "opp": "ATL", "home": 0, "pts": 13.1, "lo": 6, "hi": 22, "reb": 2.7, "ast": 3.9, "fg3m": 1.9}, {"player": "Onyeka Okongwu", "team": "ATL", "opp": "BOS", "home": 1, "pts": 12.3, "lo": 5, "hi": 19, "reb": 6.8, "ast": 1.8, "fg3m": 1.7}, {"player": "Derrick White", "team": "BOS", "opp": "ATL", "home": 0, "pts": 11.9, "lo": 5, "hi": 20, "reb": 3.1, "ast": 4.5, "fg3m": 1.8}, {"player": "Cam Spencer", "team": "MEM", "opp": "SAS", "home": 1, "pts": 11.7, "lo": 5, "hi": 21, "reb": 3.0, "ast": 5.4, "fg3m": 1.6}, {"player": "Aaron Wiggins", "team": "ATL", "opp": "BOS", "home": 1, "pts": 11.6, "lo": 5, "hi": 20, "reb": 2.9, "ast": 1.8, "fg3m": 2.2}, {"player": "De'Aaron Fox", "team": "SAS", "opp": "MEM", "home": 0, "pts": 11.4, "lo": 5, "hi": 20, "reb": 3.3, "ast": 4.8, "fg3m": 1.0}, {"player": "Devin Vassell", "team": "SAS", "opp": "MEM", "home": 0, "pts": 10.2, "lo": 4, "hi": 18, "reb": 3.1, "ast": 2.4, "fg3m": 1.6}, {"player": "Dyson Daniels", "team": "ATL", "opp": "BOS", "home": 1, "pts": 10.0, "lo": 4, "hi": 16, "reb": 7.7, "ast": 5.0, "fg3m": 0.5}, {"player": "Jaylen Wells", "team": "MEM", "opp": "SAS", "home": 1, "pts": 9.8, "lo": 3, "hi": 18, "reb": 3.1, "ast": 1.2, "fg3m": 1.6}, {"player": "Neemias Queta", "team": "BOS", "opp": "ATL", "home": 0, "pts": 9.8, "lo": 4, "hi": 16, "reb": 6.9, "ast": 1.5, "fg3m": 0.0}, {"player": "Isaiah Stewart", "team": "MEM", "opp": "SAS", "home": 1, "pts": 8.4, "lo": 2, "hi": 16, "reb": 3.8, "ast": 0.8, "fg3m": 0.7}, {"player": "Julian Champagnie", "team": "SAS", "opp": "MEM", "home": 0, "pts": 8.0, "lo": 2, "hi": 15, "reb": 3.7, "ast": 1.0, "fg3m": 1.8}, {"player": "Zach Edey", "team": "MEM", "opp": "SAS", "home": 1, "pts": 7.5, "lo": 2, "hi": 14, "reb": 6.3, "ast": 0.8, "fg3m": 0.1}, {"player": "Corey Kispert", "team": "ATL", "opp": "BOS", "home": 1, "pts": 7.4, "lo": 2, "hi": 15, "reb": 2.2, "ast": 0.8, "fg3m": 1.3}, {"player": "Keldon Johnson", "team": "SAS", "opp": "MEM", "home": 0, "pts": 7.4, "lo": 2, "hi": 13, "reb": 4.1, "ast": 1.2, "fg3m": 0.3}, {"player": "Taylor Hendricks", "team": "MEM", "opp": "SAS", "home": 1, "pts": 7.2, "lo": 2, "hi": 14, "reb": 3.2, "ast": 0.8, "fg3m": 1.0}, {"player": "Kingston Flemings", "team": "ATL", "opp": "BOS", "home": 1, "pts": 6.9, "lo": 2, "hi": 13, "reb": 2.9, "ast": 4.2, "fg3m": 0.2}, {"player": "Sam Hauser", "team": "BOS", "opp": "ATL", "home": 0, "pts": 6.3, "lo": 0, "hi": 14, "reb": 2.2, "ast": 0.8, "fg3m": 1.6}, {"player": "Javon Small", "team": "MEM", "opp": "SAS", "home": 1, "pts": 5.3, "lo": 0, "hi": 14, "reb": 1.7, "ast": 2.4, "fg3m": 0.6}, {"player": "Kris Murray", "team": "MEM", "opp": "SAS", "home": 1, "pts": 5.3, "lo": 0, "hi": 11, "reb": 2.9, "ast": 1.2, "fg3m": 0.7}, {"player": "Baylor Scheierman", "team": "BOS", "opp": "ATL", "home": 0, "pts": 4.7, "lo": 0, "hi": 12, "reb": 2.9, "ast": 0.9, "fg3m": 0.9}], "last_day": "2026-12-07", "last_mae": 5.05, "last_inside": 80.0, "last": [{"player": "Pascal Siakam", "team": "IND", "opp": "MIA", "pts": 23.4, "lo": 15, "hi": 35, "actual": 22}, {"player": "Scottie Barnes", "team": "TOR", "opp": "CHA", "pts": 22.7, "lo": 14, "hi": 35, "actual": 54}, {"player": "Julius Randle", "team": "BKN", "opp": "CHI", "pts": 21.3, "lo": 12, "hi": 32, "actual": 24}, {"player": "Stephen Curry", "team": "GSW", "opp": "NOP", "pts": 20.6, "lo": 10, "hi": 32, "actual": 47}, {"player": "Zion Williamson", "team": "NOP", "opp": "GSW", "pts": 20.2, "lo": 12, "hi": 31, "actual": 29}, {"player": "Michael Porter Jr.", "team": "BKN", "opp": "CHI", "pts": 20.2, "lo": 11, "hi": 31, "actual": 21}, {"player": "Yaxel Lendeborg", "team": "GSW", "opp": "NOP", "pts": 19.2, "lo": 11, "hi": 29, "actual": 8}, {"player": "Bam Adebayo", "team": "MIA", "opp": "IND", "pts": 18.9, "lo": 11, "hi": 29, "actual": 20}, {"player": "Brandon Miller", "team": "CHA", "opp": "TOR", "pts": 17.9, "lo": 9, "hi": 29, "actual": 18}, {"player": "Matas Buzelis", "team": "CHI", "opp": "BKN", "pts": 17.5, "lo": 9, "hi": 28, "actual": 8}, {"player": "Jeremiah Fears", "team": "NOP", "opp": "GSW", "pts": 17.0, "lo": 9, "hi": 27, "actual": 14}, {"player": "Brandin Podziemski", "team": "GSW", "opp": "NOP", "pts": 17.0, "lo": 9, "hi": 27, "actual": 12}]};
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const f1 = x => x == null ? "–" : x.toFixed(1);
+const day = d => new Date(d + "T12:00:00").toLocaleDateString("en-US", {weekday: "long", month: "long", day: "numeric"});
+const short = d => new Date(d + "T12:00:00").toLocaleDateString("en-US", {month: "short", day: "numeric"});
+
+$("updated").textContent = D.updated;
+$("repo").textContent = D.repo.replace("https://", ""); $("repo").href = D.repo;
+
+// ---- stat tiles ----
+const k = D.kpi, tiles = [
+  ["Predictions graded", k.graded.toLocaleString(), `over ${k.days} game days this season`],
+  ["Average miss", `${k.mae} pts`, `<span class="up">${k.better}% better</span> than a simple average (${k.mae_base})`],
+  ["80% ranges", `${k.inside}%`, "of real scores landed inside (80% is honest)"],
+];
+if (k.mae_line_book != null)
+  tiles.push(["Average miss vs the sportsbook", `${k.mae_line_ours} <span style="font-size:15px;color:var(--ink-2);font-weight:500">vs ${k.mae_line_book}</span>`,
+              `SwishAI vs the closing points line, on ${k.line_games.toLocaleString()} player-games that had one. The line wins, narrowly`]);
+$("tiles").innerHTML = tiles.map(([l, v, n]) =>
+  `<div class="card tile"><div class="label">${l}</div><div class="value">${v}</div><div class="note">${n}</div></div>`).join("");
+
+// ---- line chart with hover ----
+(function chart() {
+  const T = D.trend; if (!T.length) return;
+  const W = 900, H = 300, m = {l: 44, r: 92, t: 14, b: 30};
+  const vals = T.flatMap(t => [t.ours, t.base]);
+  let lo = Math.floor(Math.min(...vals) * 4) / 4 - 0.25, hi = Math.ceil(Math.max(...vals) * 4) / 4 + 0.25;
+  const x = i => m.l + (T.length === 1 ? 0 : i * (W - m.l - m.r) / (T.length - 1));
+  const y = v => m.t + (hi - v) * (H - m.t - m.b) / (hi - lo);
+  const step = (hi - lo) > 2 ? 0.5 : 0.25;
+  let g = "";
+  for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step)
+    g += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)" stroke-width="1"/>` +
+         `<text x="${m.l - 8}" y="${y(v) + 4}" text-anchor="end" font-size="12" fill="var(--ink-2)">${v.toFixed(2)}</text>`;
+  const every = Math.max(1, Math.ceil(T.length / 7));
+  // date ticks: evenly spaced, plus the last day (unless it would crowd the previous tick)
+  T.forEach((t, i) => { if ((i % every === 0 && T.length - 1 - i >= every * 0.6) || i === T.length - 1)
+    g += `<text x="${x(i)}" y="${H - 8}" text-anchor="middle" font-size="12" fill="var(--ink-2)">${short(t.date)}</text>`; });
+  const path = key => T.map((t, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(t[key]).toFixed(1)}`).join("");
+  const n = T.length - 1, end = T[n];
+  // direct labels at the line ends, pushed apart only if they would overlap
+  let ya = y(end.ours), yb = y(end.base);
+  if (Math.abs(ya - yb) < 16) { const mid = (ya + yb) / 2, s = ya < yb ? -8 : 8; ya = mid + s; yb = mid - s; }
+  const svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Rolling average miss: SwishAI vs a simple average">
+    ${g}<line x1="${m.l}" x2="${W - m.r}" y1="${H - m.b}" y2="${H - m.b}" stroke="var(--axis)" stroke-width="1"/>
+    <path d="${path("base")}" fill="none" stroke="var(--s2)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="${path("ours")}" fill="none" stroke="var(--s1)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="${x(n)}" cy="${y(end.base)}" r="4" fill="var(--s2)" stroke="var(--surface)" stroke-width="2"/>
+    <circle cx="${x(n)}" cy="${y(end.ours)}" r="4" fill="var(--s1)" stroke="var(--surface)" stroke-width="2"/>
+    <text x="${x(n) + 10}" y="${ya + 4}" font-size="12" fill="var(--ink)">SwishAI ${end.ours.toFixed(2)}</text>
+    <text x="${x(n) + 10}" y="${yb + 4}" font-size="12" fill="var(--ink-2)">Average ${end.base.toFixed(2)}</text>
+    <g id="hover" style="display:none"><line id="hx" y1="${m.t}" y2="${H - m.b}" stroke="var(--axis)" stroke-width="1"/>
+      <circle id="h1" r="4" fill="var(--s1)" stroke="var(--surface)" stroke-width="2"/>
+      <circle id="h2" r="4" fill="var(--s2)" stroke="var(--surface)" stroke-width="2"/></g>
+    <rect x="${m.l}" y="${m.t}" width="${W - m.l - m.r}" height="${H - m.t - m.b}" fill="transparent" id="hitbox"/>
+  </svg>`;
+  $("chart").insertAdjacentHTML("beforeend", svg);
+  const svgEl = $("chart").querySelector("svg"), tip = $("tip");
+  function show(evt) {
+    const r = svgEl.getBoundingClientRect(), px = (evt.clientX - r.left) * W / r.width;
+    const i = Math.max(0, Math.min(n, Math.round((px - m.l) / ((W - m.l - m.r) / Math.max(1, n)))));
+    const t = T[i];
+    $("hover").style.display = "";
+    $("hx").setAttribute("x1", x(i)); $("hx").setAttribute("x2", x(i));
+    $("h1").setAttribute("cx", x(i)); $("h1").setAttribute("cy", y(t.ours));
+    $("h2").setAttribute("cx", x(i)); $("h2").setAttribute("cy", y(t.base));
+    tip.innerHTML = `<b>7 game days to ${short(t.date)}</b> <span style="color:var(--ink-2)">(${t.n} players)</span>
+      <div class="row"><span class="dot" style="background:var(--s1)"></span>SwishAI <b>${t.ours.toFixed(2)}</b></div>
+      <div class="row"><span class="dot" style="background:var(--s2)"></span>Simple average <b>${t.base.toFixed(2)}</b></div>`;
+    tip.style.display = "block";
+    const left = x(i) * r.width / W;
+    tip.style.left = Math.min(left + 12, r.width - tip.offsetWidth - 4) + "px";
+    tip.style.top = (y(Math.max(t.ours, t.base)) * r.height / H - tip.offsetHeight - 8 + 4) + "px";
+  }
+  $("hitbox").addEventListener("mousemove", show);
+  $("hitbox").addEventListener("mouseleave", () => { $("hover").style.display = "none"; tip.style.display = "none"; });
+  $("trendTable").innerHTML = `<table><tr><th>7 game days to</th><th class="n">Players</th><th class="n">SwishAI</th><th class="n">Simple average</th></tr>` +
+    T.map(t => `<tr><td>${short(t.date)}</td><td class="n">${t.n}</td><td class="n">${t.ours.toFixed(2)}</td><td class="n">${t.base.toFixed(2)}</td></tr>`).join("") + `</table>`;
+})();
+
+// ---- next game day ----
+if (D.picks && D.picks.length) {
+  $("nextTitle").textContent = "Next game day: " + day(D.next_day);
+  const hasStats = D.picks.some(p => p.reb != null);
+  $("picks").innerHTML = `<table><tr><th>Player</th><th>Game</th><th class="n">Points</th><th class="n">80% range</th>` +
+    (hasStats ? `<th class="n">Rebounds</th><th class="n">Assists</th><th class="n">Threes</th>` : "") + `</tr>` +
+    D.picks.map(p => `<tr><td>${esc(p.player)}</td><td>${esc(p.team)} ${p.home ? "vs" : "@"} ${esc(p.opp)}</td>
+      <td class="n"><b>${f1(p.pts)}</b></td><td class="n">${p.lo}–${p.hi}</td>` +
+      (hasStats ? `<td class="n">${f1(p.reb)}</td><td class="n">${f1(p.ast)}</td><td class="n">${f1(p.fg3m)}</td>` : "") + `</tr>`).join("") + `</table>`;
+} else {
+  $("picks").innerHTML = `<div class="sub">No games scheduled yet.</div>`;
+}
+
+// ---- last night ----
+$("lastTitle").textContent = "Last graded night: " + day(D.last_day);
+$("lastSub").textContent = `Average miss ${D.last_mae} points; ${D.last_inside}% of scores landed inside the 80% range. Top expected scorers:`;
+$("last").innerHTML = `<table><tr><th>Player</th><th>Game</th><th class="n">Predicted</th><th class="n">80% range</th><th class="n">Actual</th></tr>` +
+  D.last.map(p => `<tr><td>${esc(p.player)}</td><td>${esc(p.team)} v ${esc(p.opp)}</td><td class="n">${f1(p.pts)}</td>
+    <td class="n">${p.lo}–${p.hi}</td><td class="n">${p.actual}${p.actual >= p.lo && p.actual <= p.hi ? ' <span class="hit" title="inside the range">✓</span>' : ""}</td></tr>`).join("") + `</table>`;
+</script>
+</body>
+</html>
