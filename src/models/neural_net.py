@@ -33,7 +33,7 @@ import torch
 from torch import nn
 
 from src.evaluate import evaluate, get_split, load_data
-from src.features import FEATURES
+from src.features import FEATURES, FEATURES_V2
 from src.models.distributions import distribution_scores, normal_pmf
 from src.models.linear import Preprocessor
 
@@ -205,9 +205,14 @@ class TorchModel:
     """
 
     def __init__(self, loss="l1", embeddings=False, emb_dim=8, hidden=(128, 64), dropout=0.1,
-                 lr=1e-3, weight_decay=1e-5, max_epochs=60, batch_size=512, patience=6, seed=0):
+                 lr=1e-3, weight_decay=1e-5, max_epochs=60, batch_size=512, patience=6, seed=0, features=None):
         self.__dict__.update(locals())
         del self.__dict__["self"]
+
+    @property
+    def feats(self):
+        # Models saved before Phase 13 have no feature list of their own: they used version 2.
+        return self.__dict__.get("features") or FEATURES_V2
 
     # ------------------------------------------------------------ helpers
     def _player_index(self, df):
@@ -216,7 +221,7 @@ class TorchModel:
 
     def _tensors(self, df, with_target=True):
         import torch
-        X = torch.tensor(self.prep.transform(df[FEATURES]), dtype=torch.float32)
+        X = torch.tensor(self.prep.transform(df[self.feats]), dtype=torch.float32)
         P = torch.tensor(self._player_index(df), dtype=torch.long)
         if not with_target:
             return X, P
@@ -238,7 +243,7 @@ class TorchModel:
         rng = np.random.default_rng(self.seed)
         n_out = 2 if self.loss == "gauss" else 1
         n_players = len(self.player_map) + 1 if self.embeddings else 0
-        self.net = WideAndDeep(len(FEATURES), n_players, self.emb_dim, self.hidden, self.dropout, n_out)
+        self.net = WideAndDeep(len(self.feats), n_players, self.emb_dim, self.hidden, self.dropout, n_out)
         opt = torch.optim.Adam(self.net.parameters(), lr=self.lr, weight_decay=self.weight_decay)
         X, P, y = self._tensors(train_df)
         if valid_df is not None:
@@ -272,7 +277,8 @@ class TorchModel:
 
     # ------------------------------------------------- evaluate() interface
     def fit(self, train):
-        self.prep = Preprocessor().fit(train[FEATURES])
+        self.features = list(self.__dict__.get("features") or FEATURES)
+        self.prep = Preprocessor().fit(train[self.features])
         self.y_mean, self.y_std = train["PTS"].mean(), train["PTS"].std()
         inner_train, inner_valid = inner_split(train)
         # Early stopping run: only players seen in inner_train get their own embedding.

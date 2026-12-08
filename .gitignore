@@ -6,3 +6,5 @@ __pycache__/
 /models/
 tracking/logs/
 tracking/.lock
+/site/
+.gh-pages/

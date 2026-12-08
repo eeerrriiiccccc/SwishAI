@@ -235,19 +235,20 @@ class LightGBM:
     LEFTOVER errors. Each model does what it's good at.
     """
 
-    def __init__(self, objective="regression", hybrid=False, **params):
+    def __init__(self, objective="regression", hybrid=False, features=None, target="PTS", **params):
         self.params = {"objective": objective, "learning_rate": 0.03, "num_leaves": 31,
                        "min_data_in_leaf": 200, "feature_fraction": 0.7, "bagging_fraction": 0.8,
                        "bagging_freq": 1, "lambda_l2": 1.0, "verbose": -1, "seed": 0, **params}
         self.hybrid = hybrid
-        self.features = FEATURES
+        self.features = list(features or FEATURES)        # which inputs (see FEATURE_SETS in src/features.py)
+        self.target = target                              # what to predict: PTS, or REB / AST / FG3M (Phase 13)
 
     def _base(self, fit_on, predict_on):
         """Linear model's prediction (the starting point), or None if not hybrid."""
         if not self.hybrid:
             return None
         from src.models.linear import LinearRegressionScratch
-        return LinearRegressionScratch(FEATURES, interactions=True).fit(fit_on).predict(predict_on)
+        return LinearRegressionScratch(self.features, interactions=True, target=self.target).fit(fit_on).predict(predict_on)
 
     def fit(self, train):
         import lightgbm as lgb
@@ -255,9 +256,9 @@ class LightGBM:
         inner_train, inner_valid = train[train["SEASON"] != newest], train[train["SEASON"] == newest]
         probe = lgb.train(
             self.params,
-            lgb.Dataset(inner_train[self.features], inner_train["PTS"], init_score=self._base(inner_train, inner_train)),
+            lgb.Dataset(inner_train[self.features], inner_train[self.target], init_score=self._base(inner_train, inner_train)),
             num_boost_round=3000,
-            valid_sets=[lgb.Dataset(inner_valid[self.features], inner_valid["PTS"],
+            valid_sets=[lgb.Dataset(inner_valid[self.features], inner_valid[self.target],
                                     init_score=self._base(inner_train, inner_valid))],
             callbacks=[lgb.early_stopping(100, verbose=False)],
         )
@@ -265,9 +266,9 @@ class LightGBM:
         self.n_trees = int(probe.best_iteration * 1.1)
         if self.hybrid:
             from src.models.linear import LinearRegressionScratch
-            self.linear = LinearRegressionScratch(FEATURES, interactions=True).fit(train)
+            self.linear = LinearRegressionScratch(self.features, interactions=True, target=self.target).fit(train)
         init = self.linear.predict(train) if self.hybrid else None
-        self.booster = lgb.train(self.params, lgb.Dataset(train[self.features], train["PTS"], init_score=init),
+        self.booster = lgb.train(self.params, lgb.Dataset(train[self.features], train[self.target], init_score=init),
                                  num_boost_round=self.n_trees)
         return self
 

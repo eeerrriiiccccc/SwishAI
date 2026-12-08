@@ -21,7 +21,9 @@ Run it with:
 import numpy as np
 import pandas as pd
 
-from src.features import FEATURES, SAME_GAME_STATS, SIM_COLS, build_features, load_raw
+from src.features import ALL_FEATURE_COLS, SAME_GAME_STATS, SIM_COLS, STAT_FEATURES, build_features, load_raw
+
+CHECKED = ALL_FEATURE_COLS + SIM_COLS + STAT_FEATURES
 
 
 def scramble_from(df, date, rng):
@@ -57,7 +59,7 @@ def main():
         a = original[original["GAME_DATE"] == date].set_index(key).sort_index()
         b = scrambled[scrambled["GAME_DATE"] == date].set_index(key).sort_index()
 
-        leaks = [f for f in FEATURES + SIM_COLS if not np.allclose(a[f], b[f], equal_nan=True)]
+        leaks = [f for f in CHECKED if not np.allclose(a[f], b[f], equal_nan=True)]
         changed = (a["PTS"] != b["PTS"]).mean()
         status = "PASS" if not leaks else f"LEAK in {leaks}"
         print(f"{date.date()}: {len(a):3d} player-games, target changed in {changed:.0%} -> {status}")
@@ -65,7 +67,7 @@ def main():
 
     if failed:
         raise SystemExit(1)
-    print(f"\nAll {len(FEATURES) + len(SIM_COLS)} columns passed: none of them look at their own game or the future.")
+    print(f"\nAll {len(CHECKED)} columns passed: none of them look at their own game or the future.")
 
 
 if __name__ == "__main__":

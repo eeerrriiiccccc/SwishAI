@@ -70,6 +70,8 @@ def add_interactions(df: pd.DataFrame) -> pd.DataFrame:
     df["X_USG_x_OUT"] = df["USG_L10"] * df["TEAMMATES_OUT_PTS"]           # ball-dominant x teammates missing
     df["X_MIN_x_RATE"] = df["MIN_L10"] * df["PTS_PER_MIN_L20"]            # minutes x scoring rate
     df["X_EWM_x_GAP"] = df["PTS_EWM20"] * df["ABS_NET_RTG_GAP"]           # star x blowout risk
+    if "LINE_SCORING_RATIO" in df:                                        # version 3: star x market's scoring outlook
+        df["X_EWM_x_LINE"] = df["PTS_EWM20"] * df["LINE_SCORING_RATIO"]
     return df
 
 
@@ -80,10 +82,11 @@ INTERACTIONS = ["X_EWM_x_OPP_DEF", "X_EWM_x_OPP_PACE", "X_USG_x_OUT", "X_MIN_x_R
 # The model
 # =============================================================================
 class LinearRegressionScratch:
-    def __init__(self, features, method="normal", l2=0.0, lr=0.03, epochs=3000, interactions=False):
-        self.features = list(features) + (INTERACTIONS if interactions else [])
+    def __init__(self, features, method="normal", l2=0.0, lr=0.03, epochs=3000, interactions=False, target="PTS"):
+        extra = INTERACTIONS + (["X_EWM_x_LINE"] if "LINE_SCORING_RATIO" in features else [])
+        self.features = list(features) + (extra if interactions else [])
         self.method, self.l2, self.lr, self.epochs = method, l2, lr, epochs
-        self.interactions = interactions
+        self.interactions, self.target = interactions, target
 
     def _design_matrix(self, df):
         """Features -> standardized numbers, with a column of 1s in front for the intercept w0."""
@@ -96,7 +99,7 @@ class LinearRegressionScratch:
         source = add_interactions(train) if self.interactions else train
         self.prep = Preprocessor().fit(source[self.features])
         X = self._design_matrix(train)
-        y = train["PTS"].to_numpy(dtype=float)
+        y = train[getattr(self, "target", "PTS")].to_numpy(dtype=float)
         n, k = X.shape
 
         # Penalty matrix: penalize every weight EXCEPT the intercept.

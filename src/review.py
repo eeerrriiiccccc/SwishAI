@@ -351,7 +351,132 @@ def blind_spots(d):
 
 
 # =============================================================================
-# 5. The report
+# 5. Phase 13: game-day refresh, probabilities, and the sportsbook benchmark
+# =============================================================================
+def refresh_check(preds, dropped):
+    """Does a pick made closer to tip-off do better? (live picks only)"""
+    L = []
+    lv = preds[(preds["source"] == "live") & preds["status"].isin(["graded", "dnp"]) & preds["hours_to_tip"].notna()]
+    if len(lv) < 100:
+        return L
+    lv = lv.assign(when=pd.cut(lv["hours_to_tip"], [-99, 1, 3, 6, 12, 999],
+                               labels=["under 1 hour", "1-3 hours", "3-6 hours", "6-12 hours", "12+ hours"]))
+    rows = []
+    for when, g in lv.groupby("when", observed=True):
+        gr = g[g["status"] == "graded"]
+        rows.append({"Pick made before tip-off": when, "Picks": len(g), "Did not play": (g["status"] == "dnp").mean(),
+                     "MAE": (gr["p_blend_static"] - gr["PTS"]).abs().mean()})
+    L += ["## Game-day refresh: does a later pick help?", "",
+          "Picks are remade every 3 hours, and every hour in the last 5 hours before the first tip-off "
+          "(injury news and lineups come out on game day). Different rows are different games, so compare with care; "
+          "the second table compares the SAME player-games.", "",
+          md_table(pd.DataFrame(rows), {"Did not play": "{:.1%}", "MAE": "{:.3f}"}), ""]
+    re_ = lv[(lv["status"] == "graded") & lv["first_p_blend"].notna()
+             & (pd.to_datetime(lv["predicted_at"]) - pd.to_datetime(lv["first_predicted_at"], errors="coerce")
+                >= pd.Timedelta(hours=3))]
+    if len(re_) >= 30:
+        diff, se = paired(re_["p_blend"] - re_["PTS"], re_["first_p_blend"] - re_["PTS"])
+        L += [f"- **Same player-games, first pick vs refreshed pick** ({len(re_):,} games refreshed 3+ hours later): "
+              f"first {(re_['first_p_blend'] - re_['PTS']).abs().mean():.3f} MAE, refreshed "
+              f"{(re_['p_blend'] - re_['PTS']).abs().mean():.3f} (change {diff:+.3f} +/- {se:.3f})."]
+    if dropped is not None and len(dropped):
+        d = dropped.dropna(subset=["played"])
+        if len(d):
+            L += [f"- **Players dropped by a refresh** (newly listed as out): {len(d):,}; "
+                  f"{1 - d['played'].mean():.0%} of them really sat out, so the refresh was right."]
+    st = lv[lv["injury_status"].notna()]
+    if len(st) >= 50:
+        by = st.assign(s=st["injury_status"].replace("", "not on the report")).groupby("s")["status"]
+        L += ["- **Did not play, by injury-report status at pick time:** "
+              + "; ".join(f"{k}: {(v == 'dnp').mean():.0%} of {len(v)}" for k, v in by)]
+    return L + [""]
+
+
+def probability_check(graded):
+    """Are the ranges and probabilities honest, and how does SwishAI compare with the sportsbook line?"""
+    L = ["## How good are the probabilities?", "",
+         "A point guess is only half the forecast. The simulation also gives a whole distribution: ranges, and "
+         "chances like P(over 18.5). These are honest only if, for example, 25% of players score below the "
+         "25th-percentile number. (Scores are whole numbers, so a tie with the number counts as half.)", ""]
+    q = graded[graded["q25"].notna()]
+    if len(q) >= 200:
+        rows = []
+        for col, level in [("q05", .05), ("q10", .10), ("q25", .25), ("p_sim", .50), ("q75", .75), ("q90", .90), ("q95", .95)]:
+            below = (q["PTS"] < q[col]).mean() + 0.5 * (q["PTS"] == q[col]).mean()
+            rows.append({"Percentile": f"{level:.0%}", "Should be below": level, "Really below": below})
+        inside = ((q["PTS"] >= q["q10"]) & (q["PTS"] <= q["q90"])).mean()
+        L += [f"**Calibration of the percentiles** ({len(q):,} games):", "",
+              md_table(pd.DataFrame(rows), {"Should be below": "{:.0%}", "Really below": "{:.1%}"}), "",
+              f"The 80% range (10th to 90th percentile, ends included) held {inside:.1%} of real scores.", ""]
+
+    b = graded[graded["prop_close"].notna()]
+    if len(b) >= 100:
+        ours = b["p_blend_static"] - b["PTS"]
+        book = b["prop_close"] - b["PTS"]
+        diff, se = paired(ours, book)
+        closer = (ours.abs() < book.abs()).mean() + 0.5 * (ours.abs() == book.abs()).mean()
+        live = b[b["source"] == "live"]
+        L += ["## SwishAI vs the sportsbook line", "",
+              "The toughest public benchmark: a sportsbook's points line for each player (DraftKings, via ESPN). "
+              "It is set by people with money at stake and moves with late news, so it already knows about "
+              "injuries and lineups. Here the line is treated as a point prediction, exactly like SwishAI's number. "
+              "This is a measuring stick only; SwishAI does not give betting advice.", "",
+              md_table(pd.DataFrame([
+                  {"Predictor": "SwishAI blend", "Games": len(b), "MAE": ours.abs().mean(), "Bias": ours.mean()},
+                  {"Predictor": "Sportsbook closing line", "Games": len(b), "MAE": book.abs().mean(), "Bias": book.mean()}]),
+                  {"MAE": "{:.3f}", "Bias": "{:+.2f}"}), "",
+              f"SwishAI minus line: {diff:+.3f} points of MAE (+/- {se:.3f}); SwishAI was closer in {closer:.0%} of games. "
+              "The line is the closing line, set minutes before tip-off, while SwishAI's live picks are made earlier, "
+              "so this comparison favors the line."]
+        if len(live) >= 100:
+            o, k = live["p_blend"] - live["PTS"], live["prop_close"] - live["PTS"]
+            L += [f"Live picks only ({len(live):,} games): SwishAI {o.abs().mean():.3f} vs line {k.abs().mean():.3f}."]
+        L += [""]
+        p = b[b["p_over_prop"].notna() & (b["PTS"] != b["prop_line"])]
+        if len(p) >= 100:
+            over = (p["PTS"] > p["prop_line"]).astype(float)
+            bins = pd.cut(p["p_over_prop"], [0, .3, .4, .5, .6, .7, 1], include_lowest=True)
+            rel = pd.DataFrame({"SwishAI's P(over the line)": bins.astype(str), "pred": p["p_over_prop"], "over": over})
+            rel = rel.groupby("SwishAI's P(over the line)", sort=False).agg(Games=("over", "size"), Said=("pred", "mean"),
+                                                                            Happened=("over", "mean")).reset_index()
+            rel = rel.sort_values("Said")
+            brier = ((p["p_over_prop"] - over) ** 2).mean()
+            brier_flat = ((over.mean() - over) ** 2).mean()
+            L += [f"**Are SwishAI's chances of beating the line honest?** ({len(p):,} games with a line)", "",
+                  md_table(rel, {"Said": "{:.0%}", "Happened": "{:.0%}"}), "",
+                  f"Brier score {brier:.4f} (lower is better; always saying {over.mean():.0%} would score {brier_flat:.4f}). "
+                  "Honest chances have 'Said' close to 'Happened' in every row.", ""]
+    return L
+
+
+STAT_NAMES = {"reb": "Rebounds", "ast": "Assists", "fg3m": "Threes made", "pra": "Points + rebounds + assists"}
+
+
+def other_stats_check(graded):
+    """Rebounds, assists, threes made and PRA: SwishAI vs a simple average vs the sportsbook line."""
+    g = graded[graded["p_reb"].notna() & graded["REB"].notna()].copy()
+    if len(g) < 100:
+        return []
+    g["PRA"] = g["PTS"] + g["REB"] + g["AST"]
+    rows = []
+    for t, name in STAT_NAMES.items():
+        y, p = g[t.upper()], g[f"p_{t}"]
+        held = ((y >= g[f"{t}_lo"]) & (y <= g[f"{t}_hi"])).mean()
+        b = g[g[f"prop_close_{t}"].notna()]
+        line_txt = (f"{(b[f'p_{t}'] - b[t.upper()]).abs().mean():.2f} vs {(b[f'prop_close_{t}'] - b[t.upper()]).abs().mean():.2f}"
+                    f" ({len(b):,} games)") if len(b) >= 50 else "not enough lines yet"
+        rows.append({"Stat": name, "Games": len(g), "SwishAI MAE": (p - y).abs().mean(),
+                     "80% range held": held, "SwishAI vs sportsbook line (MAE)": line_txt})
+    note = "Threes made are mostly 0, 1 or 2, so their range is rounded outward and holds more than 80%."
+    return ["## Rebounds, assists, threes and PRA", "",
+            "Separate models (src/models/stats.py), same pre-game inputs plus each stat's own history. On the locked "
+            "2025-26 season they beat a weighted recent average by 4.6% to 6.1%. Games graded before 2026-12-08 were "
+            "filled in afterwards from pre-game inputs.", "",
+            md_table(pd.DataFrame(rows), {"SwishAI MAE": "{:.2f}", "80% range held": "{:.0%}"}), "", note, ""]
+
+
+# =============================================================================
+# 6. The report
 # =============================================================================
 def md_table(df, fmt=None):
     fmt = fmt or {}
@@ -364,7 +489,7 @@ def md_table(df, fmt=None):
     return "\n".join(lines)
 
 
-def build_report(preds, state, decisions, info):
+def build_report(preds, state, decisions, info, dropped=None):
     """info: dict with run details (now, next_day, assumed_out, injuries_ok, notes)."""
     graded = preds[preds["status"] == "graded"]
     pending = preds[preds["status"] == "pending"]
@@ -431,6 +556,10 @@ def build_report(preds, state, decisions, info):
         L += [f"**Live picks only ({len(live):,} games predicted before tip-off):** official SwishAI number "
               f"{off.abs().mean():.3f} MAE, fixed blend {fix.abs().mean():.3f} MAE.", ""]
 
+    # ------------------------------------------- probabilities + sportsbook benchmark
+    L += probability_check(graded)
+    L += other_stats_check(graded)
+
     # ---------------------------------------------------------- blend weights
     L += ["## Should the blend weights change?", "", state.get("policy_reason", ""), ""]
     if state.get("walk_forward"):
@@ -488,6 +617,8 @@ def build_report(preds, state, decisions, info):
                   f"- Players who played but we did not expect: {unexpected:,}.",
                   "- Wrong lineup guesses hurt twice: that player's own prediction, and his teammates' "
                   "(their 'teammates out' input was wrong).", ""]
+
+    L += refresh_check(preds, dropped)
 
     # ---------------------------------------------------------------- actions
     L += ["## Actions and reasoning", "", "**Done automatically this run**", ""]

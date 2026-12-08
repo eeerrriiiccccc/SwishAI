@@ -31,7 +31,7 @@ import numpy as np
 import pandas as pd
 
 from src.evaluate import evaluate, get_split, load_data
-from src.features import FEATURES, SIM_COLS
+from src.features import FEATURES, FEATURES_V2, SIM_COLS
 from src.models.distributions import K_MAX, DistributionModel, distribution_scores
 from src.models.linear import LinearRegressionScratch
 
@@ -41,20 +41,25 @@ MINUTE_BINS = [0, 8, 12, 16, 20, 24, 28, 32, 36, 60]
 class MinutesModel:
     """LightGBM predicting MINUTES (not points) from the same pre-game features."""
 
+    def __init__(self, features=None):
+        self.features = list(features or FEATURES)
+
     def fit(self, train):
         import lightgbm as lgb
         params = {"objective": "regression", "learning_rate": 0.03, "num_leaves": 31, "min_data_in_leaf": 200,
                   "feature_fraction": 0.7, "bagging_fraction": 0.8, "bagging_freq": 1, "verbose": -1, "seed": 0}
-        self.booster = lgb.train(params, lgb.Dataset(train[FEATURES], train["MIN"]), num_boost_round=400)
+        self.booster = lgb.train(params, lgb.Dataset(train[self.features], train["MIN"]), num_boost_round=400)
         return self
 
     def predict(self, df):
-        return np.clip(self.booster.predict(df[FEATURES]), 1, 48)
+        feats = self.__dict__.get("features") or FEATURES_V2       # saved before Phase 13 = version 2
+        return np.clip(self.booster.predict(df[feats]), 1, 48)
 
 
 class GameSimulator:
-    def __init__(self, n_sims=2000, anchored=True, seed=0):
+    def __init__(self, n_sims=2000, anchored=True, seed=0, features=None):
         self.n_sims, self.anchored, self.seed = n_sims, anchored, seed
+        self.features = list(features or FEATURES)
 
     # ------------------------------------------------------------------ fit
     def fit(self, train):
@@ -65,7 +70,7 @@ class GameSimulator:
         # 1. "Minutes surprises": errors of a minutes model on a season it did NOT train on,
         #    grouped by how many minutes were expected (a 34-min starter and a 9-min
         #    bench player have very different kinds of surprises).
-        inner_minutes = MinutesModel().fit(inner_train)
+        inner_minutes = MinutesModel(self.features).fit(inner_train)
         expected = inner_minutes.predict(inner_valid)
         errors = inner_valid["MIN"].to_numpy() - expected
         bins = np.digitize(expected, MINUTE_BINS)
@@ -73,7 +78,7 @@ class GameSimulator:
 
         # 2. Tune the "aggressiveness" spread on the held-out training season (by log score).
         self.minutes_model = inner_minutes
-        self.center_model = LinearRegressionScratch(FEATURES, interactions=True).fit(inner_train)
+        self.center_model = LinearRegressionScratch(self.features, interactions=True).fit(inner_train)
         sample = inner_valid.sample(5000, random_state=0)
         scores = {}
         for shape in [4, 8, 16, 32, 1e6]:
@@ -83,8 +88,8 @@ class GameSimulator:
         self.tuning_scores = scores
 
         # 3. Refit the minutes and center models on ALL training seasons.
-        self.minutes_model = MinutesModel().fit(train)
-        self.center_model = LinearRegressionScratch(FEATURES, interactions=True).fit(train)
+        self.minutes_model = MinutesModel(self.features).fit(train)
+        self.center_model = LinearRegressionScratch(self.features, interactions=True).fit(train)
         return self
 
     # ------------------------------------------------------------- simulate

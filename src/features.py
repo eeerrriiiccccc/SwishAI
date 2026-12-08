@@ -164,7 +164,30 @@ def build_missing_players(p, team_table):
 # =============================================================================
 # Step 4: put it all together
 # =============================================================================
-def build_features(player_raw, team_raw, ages):
+def add_market_features(p, lines):
+    """
+    Version 3 (Phase 13): the betting market's view of tonight's game.
+    `lines`: GAME_ID, TOTAL_LINE (over/under for both teams), SPREAD_HOME (home team's handicap,
+    negative = home team favored). All set BEFORE tip-off, so they are fair pre-game inputs.
+    """
+    p = p.merge(lines, on="GAME_ID", how="left") if lines is not None else p.assign(TOTAL_LINE=np.nan, SPREAD_HOME=np.nan)
+    p = p.copy()                                           # one tidy block in memory (avoids slow-down warnings)
+    p["GAME_TOTAL_LINE"] = p["TOTAL_LINE"]
+    p["TEAM_SPREAD"] = np.where(p["HOME"] == 1, p["SPREAD_HOME"], -p["SPREAD_HOME"])    # negative = his team favored
+    p["ABS_SPREAD"] = p["TEAM_SPREAD"].abs()                                            # blowout risk
+    p["TEAM_IMPLIED_PTS"] = p["GAME_TOTAL_LINE"] / 2 - p["TEAM_SPREAD"] / 2             # points the market expects his team to score
+    # Market vs our own ratings: > 1 means the market expects his team to score MORE than its
+    # recent offense and both teams' pace suggest (e.g. the opponent's best defender is out).
+    own_estimate = p["TEAM_OFF_RTG"] * (p["TEAM_PACE"] + p["OPP_PACE"]) / 200
+    p["LINE_SCORING_RATIO"] = safe_divide(p["TEAM_IMPLIED_PTS"], own_estimate)
+    return p.drop(columns=["TOTAL_LINE", "SPREAD_HOME"])
+
+
+def build_features(player_raw, team_raw, ages, lines="auto"):
+    """lines: betting lines per GAME_ID ("auto" = load what src/fetch_odds.py saved; None = none)."""
+    if isinstance(lines, str) and lines == "auto":
+        from src.fetch_odds import load_game_lines
+        lines = load_game_lines()
     p = player_raw.copy()
     p = p[p["MIN"] > 0]                                          # drop "didn't play" rows (see EDA)
     p["GAME_DATE"] = pd.to_datetime(p["GAME_DATE"])
@@ -185,6 +208,16 @@ def build_features(player_raw, team_raw, ages):
             p[f"{stat}_L{w}"] = past_mean(p, stat, player, w)
         # Season so far; on a player's first game of a season, fall back to his last 10.
         p[f"{stat}_SEASON"] = past_mean(p, stat, season).fillna(p[f"{stat}_L10"])
+    # Rebounds, assists and threes made (Phase 13: inputs for the other-stats models only).
+    for stat in ["REB", "AST", "FG3M"]:
+        for w in [5, 10, 30]:
+            p[f"{stat}_L{w}"] = past_mean(p, stat, player, w)
+        p[f"{stat}_SEASON"] = past_mean(p, stat, season).fillna(p[f"{stat}_L10"])
+        p[f"{stat}_EWM10"] = p.groupby("PLAYER_ID")[stat].transform(lambda s: s.shift(1).ewm(span=10).mean())
+    s_ = {c: past_sum(p, c, player, 20) for c in ["OREB", "DREB", "MIN", "AST"]}
+    p["OREB_PER_MIN_L20"] = safe_divide(s_["OREB"], s_["MIN"])
+    p["DREB_PER_MIN_L20"] = safe_divide(s_["DREB"], s_["MIN"])
+    p["AST_PER_MIN_L20"] = safe_divide(s_["AST"], s_["MIN"])
     p["PTS_STD_L10"] = p.groupby("PLAYER_ID")["PTS"].transform(lambda s: s.shift(1).rolling(10, min_periods=3).std())
     # Exponentially weighted averages: every past game counts, but recent ones count more.
     # Smaller span = forgets faster (more "recent form"), bigger span = more "long-run".
@@ -280,8 +313,11 @@ def build_features(player_raw, team_raw, ages):
                                      "MISSING_MIN": "OPP_PLAYERS_OUT_MIN"}),
                 on=["GAME_ID", "OPP_TEAM_ID"], how="left")
 
+    # --- 7. The betting market (version 3) -----------------------------------
+    p = add_market_features(p, lines)
+
     p = p.sort_values(["GAME_DATE", "GAME_ID", "TEAM_ID", "PLAYER_ID"]).reset_index(drop=True)
-    return p[ID_COLS + FEATURES + SIM_COLS + TARGET_COLS]
+    return p[ID_COLS + ALL_FEATURE_COLS + SIM_COLS + STAT_FEATURES + TARGET_COLS]
 
 
 # =============================================================================
@@ -289,7 +325,7 @@ def build_features(player_raw, team_raw, ages):
 # =============================================================================
 ID_COLS = ["SEASON", "GAME_ID", "GAME_DATE", "PLAYER_ID", "PLAYER_NAME", "TEAM_ABBREVIATION", "OPPONENT"]
 
-FEATURES = (
+FEATURES_V2 = (
     [f"{s}_L{w}" for s in ["PTS", "MIN", "FGA", "FG3A", "FTA"] for w in [3, 5, 10, 30]]
     + [f"{s}_SEASON" for s in ["PTS", "MIN", "FGA", "FG3A", "FTA"]]
     + ["PTS_EWM5", "PTS_EWM10", "PTS_EWM20"]
@@ -305,12 +341,31 @@ FEATURES = (
        "GAMES_SINCE_RETURN", "TEAM_PLAYERS_USED_L5"]
 )
 
+# Version 3 (Phase 13): the betting market's game lines (see add_market_features).
+MARKET_FEATURES = ["GAME_TOTAL_LINE", "TEAM_SPREAD", "ABS_SPREAD", "TEAM_IMPLIED_PTS", "LINE_SCORING_RATIO"]
+FEATURES_V3 = FEATURES_V2 + MARKET_FEATURES
+FEATURE_SETS = {"v2": FEATURES_V2, "v3": FEATURES_V3}
+
+# What the models use by default: version 2. Version 3 was tested fairly on 2026-12-08
+# (src/market_test.py, results/market_test.csv) and gave no gain: blend MAE -0.0015 +/- 0.0017 on
+# 2024-25 and +0.0001 +/- 0.0028 on 2026-27's unseen games. Our own pace, team ratings and
+# "who is missing" inputs already carry what the game lines know. The market columns stay in the
+# feature table (for research), but no model uses them, so predictions never depend on them.
+FEATURES = FEATURES_V2
+# Every feature column the table holds (all checked by tests/test_no_leakage.py).
+ALL_FEATURE_COLS = FEATURES_V3
+
+# Inputs for the rebounds / assists / threes models only (Phase 13).
+STAT_FEATURES = ([f"{s}_L{w}" for s in ["REB", "AST", "FG3M"] for w in [5, 10, 30]]
+                 + [f"{s}_{k}" for s in ["REB", "AST", "FG3M"] for k in ["SEASON", "EWM10"]]
+                 + ["OREB_PER_MIN_L20", "DREB_PER_MIN_L20", "AST_PER_MIN_L20"])
+
 # Inputs for the Phase 8 simulation only (kept out of FEATURES so earlier models are unchanged).
 SIM_COLS = ["SIM_2PA_PER_MIN", "SIM_3PA_PER_MIN", "SIM_FTA_PER_MIN", "SIM_2P_PCT", "SIM_3P_PCT", "SIM_FT_PCT"]
 
 # What actually happened. PTS is our target; MIN is kept because later we may
 # build a separate "how many minutes will he play" model.
-TARGET_COLS = ["PTS", "MIN"]
+TARGET_COLS = ["PTS", "MIN", "REB", "AST", "FG3M"]
 
 
 def main():
@@ -322,8 +377,8 @@ def main():
     out = PROCESSED_DIR / "features.parquet"
     df.to_parquet(out, index=False)
 
-    print(f"\nSaved {len(df):,} rows x {len(FEATURES)} features -> {out}")
-    missing = df[FEATURES].isna().mean().sort_values(ascending=False)
+    print(f"\nSaved {len(df):,} rows x {len(ALL_FEATURE_COLS)} feature columns -> {out}")
+    missing = df[ALL_FEATURE_COLS].isna().mean().sort_values(ascending=False)
     print("\nFeatures with the most blanks (mostly a player's first few games):")
     print((missing[missing > 0].head(8) * 100).round(1).astype(str) + "%")
 

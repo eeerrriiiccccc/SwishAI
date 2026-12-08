@@ -259,6 +259,9 @@ function card(a) {
   h += `<div class="big">${f1(a.pred)} <span style="font-size:15px;color:var(--muted);font-weight:500">points</span></div>`;
   h += `<div class="kv"><span>80% range</span><span>${Math.round(a.low)} – ${Math.round(a.high)} points</span>
         <span>Expected minutes</span><span>${f1(a.minutes)}</span><span>Season average</span><span>${f1(a.season_avg)} ppg</span>`;
+  const S = {reb: "Rebounds", ast: "Assists", fg3m: "Threes made", pra: "Pts + reb + ast"};
+  for (const [k, v] of Object.entries(a.stats || {}))
+    h += `<span>${S[k]}</span><span><b>${f1(v.pred)}</b> <small class="sub">(80%: ${Math.round(v.low)} – ${Math.round(v.high)})</small></span>`;
   if (a.chances) h += `<span>Chance of</span><span>${Object.entries(a.chances).map(([t, p]) => `${t}+: <b>${pct(p)}</b>`).join(" · ")}</span>`;
   h += `</div>`;
   if (a.note) h += `<div class="note">${esc(a.note)}</div>`;

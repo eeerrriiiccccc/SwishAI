@@ -8,55 +8,56 @@
   "offset": 0.0,
   "model_version": "v2: 68 features, trained on 2021-22 to 2025-26",
   "model_cutoff": "2026-06-30",
-  "policy_reason": "Replaying 6,342 predictions day by day, the best adaptive option changed the error by -0.0015 points per game (uncertainty +/-0.0022). That is not a clear win, so the fixed weights stay. No change is made without evidence.",
+  "policy_reason": "Replaying 6,629 predictions day by day, the best adaptive option changed the error by -0.0014 points per game (uncertainty +/-0.0021). That is not a clear win, so the fixed weights stay. No change is made without evidence.",
   "tier_offsets": {
     "bench": 0.0,
     "mid": 0.0,
     "star": 0.0
   },
   "suggested_weights": {
-    "hybrid": 0.5463,
+    "hybrid": 0.5467,
     "nn": 0.4,
-    "sim": 0.0537
+    "sim": 0.0533
   },
   "suggested_offset": -0.037,
   "suggested_tier_offsets": {
-    "bench": -0.061,
-    "mid": 0.007,
-    "star": 0.036
+    "bench": -0.079,
+    "mid": 0.012,
+    "star": 0.045
   },
   "walk_forward": [
     {
       "policy": "Fixed weights 0.5/0.4/0.1",
-      "MAE": 4.3632,
+      "MAE": 4.3654,
       "vs fixed": 0.0,
       "SE": 0.0
     },
     {
       "policy": "Adaptive weights",
-      "MAE": 4.3634,
-      "vs fixed": 0.0001,
+      "MAE": 4.3656,
+      "vs fixed": 0.0002,
       "SE": 0.0004
     },
     {
       "policy": "Adaptive weights + one bias fix",
-      "MAE": 4.3618,
-      "vs fixed": -0.0015,
-      "SE": 0.0022
+      "MAE": 4.364,
+      "vs fixed": -0.0014,
+      "SE": 0.0021
     },
     {
       "policy": "Adaptive weights + bias fix per tier",
-      "MAE": 4.362,
-      "vs fixed": -0.0012,
-      "SE": 0.0016
+      "MAE": 4.3641,
+      "vs fixed": -0.0013,
+      "SE": 0.0015
     },
     {
       "policy": "Adaptive, NO shrinkage (for comparison)",
-      "MAE": 4.3634,
-      "vs fixed": 0.0002,
-      "SE": 0.0043
+      "MAE": 4.3655,
+      "vs fixed": 0.0001,
+      "SE": 0.0041
     }
   ],
-  "n_graded_at_update": 6924,
-  "updated_on": "2026-12-04"
+  "n_graded_at_update": 7211,
+  "updated_on": "2026-12-07",
+  "publish_site": true
 }

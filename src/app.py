@@ -163,6 +163,15 @@ def pick_fields(df):
     return out.to_dict("records")
 
 
+def other_stats(r):
+    """Rebounds / assists / threes / PRA for one prediction row (Phase 13), if the stats models ran."""
+    out = {}
+    for t in ["reb", "ast", "fg3m", "pra"]:
+        if f"p_{t}" in r and pd.notna(r[f"p_{t}"]):
+            out[t] = {"pred": r[f"p_{t}"], "low": r[f"{t}_lo"], "high": r[f"{t}_hi"]}
+    return out
+
+
 def overview():
     """Everything the main screen shows."""
     preds = daily.load_predictions()
@@ -313,7 +322,7 @@ def answer(query):
         r = official.sort_values("GAME_DATE").iloc[0]
         return clean({**base, "kind": "official", "date": r["GAME_DATE"], "opp": r["OPPONENT"], "home": r["HOME"],
                       "pred": r["p_blend"], "low": r["q10"], "high": r["q90"], "minutes": r["exp_min"],
-                      "season_avg": r["PTS_SEASON"], "predicted_at": r["predicted_at"]})
+                      "season_avg": r["PTS_SEASON"], "predicted_at": r["predicted_at"], "stats": other_stats(r)})
 
     # 2. otherwise a preview of his team's next game
     now = pd.Timestamp.now(tz="UTC")
@@ -338,7 +347,7 @@ def preview(pid, name, team_abbr, game):
         extra_p, extra_t, _ = daily.placeholder_rows(player, team, game, injured)
         note = None
         if pid not in set(extra_p["PLAYER_ID"]):                 # not expected to play: predict anyway, say why
-            listed_out = injured is not None and daily.norm_name(name) in injured
+            listed_out = injured is not None and injured.get(daily.norm_name(name)) in daily.INJURY_OUT
             note = ("He is listed as OUT on the injury report, so he probably won't play. "
                     if listed_out else "He missed his team's recent games, so he may not play. ") + \
                    "This number assumes he does."
@@ -354,12 +363,15 @@ def preview(pid, name, team_abbr, game):
         if rows.empty:
             return {"kind": "no_game"}
         state = daily.load_state()
-        p = daily.predict_rows(model, rows, state, "live", time.strftime("%Y-%m-%d %H:%M")).iloc[0]
+        if not hasattr(ENGINE, "stats_model"):
+            ENGINE.stats_model = daily.load_stats_model()
+        p = daily.predict_rows(model, rows, state, "live", time.strftime("%Y-%m-%d %H:%M"),
+                               stats_model=ENGINE.stats_model).iloc[0]
         cdf = np.cumsum(model.components["sim"].pmf(rows, n_sims=4000)[0])
     chances = {str(t): float(1 - cdf[t - 1]) for t in (10, 15, 20, 25, 30) if t - 1 < len(cdf)}
     return {"kind": "preview", "date": p["GAME_DATE"], "opp": p["OPPONENT"], "home": p["HOME"], "pred": p["p_blend"],
             "low": p["q10"], "high": p["q90"], "minutes": p["exp_min"], "season_avg": p["PTS_SEASON"],
-            "chances": chances, "note": note}
+            "chances": chances, "note": note, "stats": other_stats(p)}
 
 
 # =============================================================================

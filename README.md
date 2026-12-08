@@ -23,8 +23,14 @@ libraries.
   game simulation.
 - **Honest uncertainty:** 80% ranges contained 80.4% of real test games.
 - **Running live:** a daily pipeline predicts every player before tip-off, grades itself and
-  explains its misses. 5,561 graded 2026-27 predictions average **4.40 MAE**, in line with the
+  explains its misses. 7,211 graded 2026-27 predictions average **4.39 MAE**, in line with the
   test season ([live report](tracking/REPORT.md)).
+- **Measured against the sportsbook:** on 4,792 player-games with a DraftKings points line,
+  the closing line misses by 4.88 points and SwishAI by 5.00. The market wins by 2.4%, and
+  a 25/75 mix of SwishAI and the line beats the line alone by less than its uncertainty
+  ([Phase 13](#phase-13-the-market-benchmark-more-stats-and-a-public-page)).
+- **More than points:** rebounds, assists, threes made and points + rebounds + assists,
+  4.6-6.1% more accurate than a weighted average on the locked test season.
 
 ```text
 $ python -m src.predict "Dylan Harper" --line 18.5
@@ -60,6 +66,8 @@ $ python -m src.predict "Dylan Harper" --line 18.5
 14. [Phase 9: Neural networks](#phase-9-neural-networks)
 15. [Phase 10: Blend, final test, live forecasts](#phase-10-blend-final-test-and-live-forecasts)
     - [Phase 11: The daily loop](#phase-11-the-daily-loop-predict-grade-learn)
+    - [Phase 12: The SwishAI app](#phase-12-the-swishai-app)
+    - [Phase 13: The market benchmark, more stats and a public page](#phase-13-the-market-benchmark-more-stats-and-a-public-page)
 16. [Using the predictor](#using-the-predictor)
 17. [Installation and running everything](#installation-and-running-everything)
 18. [Key lessons and limitations](#key-lessons-and-limitations)
@@ -93,7 +101,7 @@ prediction was off by.
 - Validation and test scores are close, so the model was not overfit to the season used for
   tuning.
 
-### Live season (2026-27, through November 24)
+### Live season (2026-27, through December 7)
 
 The daily loop ([Phase 11](#phase-11-the-daily-loop-predict-grade-learn)) predicts every
 player before tip-off and grades the picks once the games finish. Games played before the
@@ -101,10 +109,10 @@ loop started were filled in afterwards, using only pre-game data.
 
 | Predictions | Player-games | Blend MAE | No-ML weighted average | Inside the 80% range |
 |---|---|---|---|---|
-| All graded (live + filled in) | 5,561 | **4.40** | 4.82 | 83% |
-| Live only (made before tip-off) | 1,293 | **4.48** | 4.66 | 84% |
+| All graded (live + filled in) | 7,211 | **4.39** | 4.75 | 84% |
+| Live only (made before tip-off) | 2,831 | **4.44** | 4.60 | 84% |
 
-Live picks score a little worse because they must also guess the lineup: 12% of players
+Live picks score a little worse because they must also guess the lineup: 13% of players
 expected to play sat out. The latest numbers are in [`tracking/REPORT.md`](tracking/REPORT.md).
 
 ### Version 2 (November 2026): 8 features added by the daily review
@@ -180,6 +188,10 @@ SwishAI/
 │   ├── predict.py             # Phase 10: command-line forecaster
 │   ├── daily.py               # Phase 11: automatic daily predict / grade / learn loop
 │   ├── review.py              # Phase 11: scoreboard, adaptive weights, error diagnosis, report
+│   ├── app.py, app.html       # Phase 12: the desktop app (local server + window)
+│   ├── fetch_odds.py          # Phase 13: game lines and player prop lines from ESPN
+│   ├── market_test.py         # Phase 13: fair test of the betting-market features (v2 vs v3)
+│   ├── site.py                # Phase 13: the public results page (site/index.html)
 │   └── models/
 │       ├── baselines.py       # Phase 4: averages, minutes x rate, tuned EWMA
 │       ├── linear.py          # Phase 5: linear/ridge regression from scratch
@@ -187,7 +199,8 @@ SwishAI/
 │       ├── trees.py           # Phase 7: tree + boosting from scratch, Random Forest, LightGBM
 │       ├── simulate.py        # Phase 8: Monte Carlo minutes → shots → makes simulation
 │       ├── neural_net.py      # Phase 9: NumPy MLP, PyTorch wide & deep, embeddings, ensembles
-│       └── blend.py           # Phase 10: weighted blend of the best models
+│       ├── blend.py           # Phase 10: weighted blend of the best models
+│       └── stats.py           # Phase 13: rebounds, assists, threes made, PRA
 ├── tests/
 │   └── test_no_leakage.py     # proves no feature looks at its own game or the future
 ├── notebooks/                 # 01_eda … 06_neural_networks: charts and walkthroughs
@@ -565,6 +578,72 @@ it quits about 90 seconds after the window is closed.
 
 ---
 
+## Phase 13: The market benchmark, more stats and a public page
+
+Four additions, each measured before being kept.
+
+**1. Game-day refresh.** The scheduled task now runs every hour. Picks are remade every 3
+hours, and every hour in the last 5 hours before the first tip-off, when injury news and
+lineups come out. Each pick stores how many hours before tip-off it was made, the player's
+injury-report status, and the *first* pick for that player-game, so the report can measure
+whether refreshing helps (same player-games, first vs refreshed). Players dropped by a
+refresh are logged in `tracking/dropped.csv` and checked against who really played. Early
+evidence: picks under 1 hour before tip-off missed 4.30 points, picks 1-3 hours before 4.45.
+These are different games, so the fair same-game comparison builds up from now on.
+
+**2. Betting-market features, tested and rejected.** `src/fetch_odds.py` downloads the closing
+over/under and spread for every game since 2021-22 from ESPN's public API (median over all
+sportsbooks; 6,140 of 6,150 games). Version 3 adds 5 features: game total, team spread, blowout
+risk, the team's implied points, and how that compares with our own ratings. Same fair test as
+version 2 (`src/market_test.py`):
+
+| Check | v2 blend MAE | v3 blend MAE | Change |
+|---|---|---|---|
+| Validation 2024-25 | 4.4512 | 4.4497 | -0.0015 (uncertainty 0.0017) |
+| 2026-27 so far, 7,215 unseen games | 4.3600 | 4.3602 | +0.0001 (uncertainty 0.0028) |
+
+No gain, so the models stay on version 2. The rebounds / assists / threes models showed the same.
+The columns stay in the feature table (and in the no-leakage test) for research.
+
+**3. Grading the probabilities, and the sportsbook benchmark.** Each pick now also stores the
+5th, 25th, 75th and 95th percentiles, and the chance of beating that player's DraftKings points
+line. ESPN keeps prop lines for past games, so the whole season can be compared:
+
+| Predictor (4,792 player-games with a line) | MAE | Bias |
+|---|---|---|
+| SwishAI blend | 4.995 | -0.61 |
+| Sportsbook closing line | 4.876 | -0.18 |
+
+The line wins by 0.12 ± 0.02 points (it is set minutes before tip-off, with late news). A
+25/75 mix of SwishAI and the line beats the line alone by only 0.008 ± 0.006, so the market already
+knows almost everything SwishAI knows. The percentiles are honest from the 25th up; the lower
+tail is a little thin (9% of games land below the 5th percentile). The chances of beating the
+line are **not** honest: when SwishAI says 25%, it happens about 44% of the time. They are reported
+as a measurement and are deliberately not shown in the app. This is not betting advice.
+
+**4. Rebounds, assists, threes made and points + rebounds + assists** (`src/models/stats.py`).
+Each is a hybrid (linear + LightGBM, absolute error) on the same inputs plus that stat's own
+history. Ranges come from misses on a season the model did not train on, grouped by prediction size.
+
+| Stat (locked 2025-26 test) | MAE | Weighted average | Gain | Inside 80% range |
+|---|---|---|---|---|
+| Rebounds | 1.83 | 1.93 | 4.9% | 81% |
+| Assists | 1.30 | 1.37 | 4.6% | 80% |
+| Threes made | 0.85 | 0.90 | 6.1% | 94%* |
+| Points + rebounds + assists | 5.74 | 6.11 | 6.0% | 81% |
+
+*Threes are mostly 0, 1 or 2, so the range is rounded outward and holds at least 80%. On
+2026-27 the rebounds and assists models tie the sportsbook line, and threes made come out
+slightly ahead (1.12 vs 1.16), though a .5 line is at a built-in disadvantage on tiny counts.
+
+**5. A public results page** (`src/site.py`, rebuilt by every daily run into `site/index.html`):
+headline numbers, accuracy over the season against a simple average, the next game day's picks,
+last night's results, and what the project taught me. Publishing to GitHub Pages is off until
+`"publish_site": true` is set in `tracking/state.json`. Each run then pushes the page to the
+`gh-pages` branch.
+
+---
+
 ## Using the predictor
 
 ```powershell
@@ -632,6 +711,9 @@ python -m src.models.trees             # Phase 7
 python -m src.models.simulate          # Phase 8
 python -m src.models.neural_net        # Phase 9
 python -m src.models.blend             # Phase 10: choose blend weights on validation
+python -m src.fetch_odds --history     # Phase 13: five seasons of game lines (~2 minutes)
+python -m src.market_test              # Phase 13: do the game lines help? (~5 minutes)
+python -m src.models.stats --final     # Phase 13: train the rebounds / assists / threes / PRA models
 
 python -m src.final_test               # one-time final test on 2025-26
 python -m src.predict "Dylan Harper"   # live forecast
@@ -660,12 +742,21 @@ nba_api, jupyter.
 6. **Retraining is not free accuracy.** A mid-season retrain on 4,451 new games was checked
    fairly (trained through Nov 17, tested on Nov 18-24) and gave no gain (4.302 vs 4.295 MAE),
    because the new games were only ~3% of the training data. It was rolled back.
+7. **More data is not always more information.** Five seasons of betting game lines (over/under,
+   spread) changed the error by less than its uncertainty: pace, team ratings and "who is
+   missing" already carried what the lines know.
+8. **The market is a very strong forecaster.** The sportsbook's closing line beats SwishAI by
+   2.4% and absorbs nearly all of SwishAI's information. When SwishAI disagrees strongly with the
+   line, the line is usually closer to right.
 
 **Limitations**
 - Single games are very noisy: even stars swing ±7 points, so no model gets close to zero
   error.
 - Lineups are guessed: the daily loop reads ESPN's public injury report, but the
   command-line forecaster needs ruled-out players entered by hand.
+- SwishAI's chances of beating a sportsbook line are overconfident: when it says 25%, it
+  happens about 44% of the time. Its percentile ranges are honest; its disagreements with the
+  market are not an edge.
 - Rookies and fast-improving players lag, because the model trusts history.
 - It can't yet tell steady scorers (e.g. SGA) from streaky ones (e.g. Curry) as well as it
   should.

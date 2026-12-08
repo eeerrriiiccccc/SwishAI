@@ -29,20 +29,23 @@ from src.models.trees import LightGBM
 BLEND_WEIGHTS = {"hybrid": 0.5, "nn": 0.4, "sim": 0.1}
 
 
-def make_components():
+def make_components(features=None):
+    """features: which input list (src/features.py FEATURE_SETS); None = the current default."""
     return {
-        "hybrid": LightGBM("regression_l1", hybrid=True),
-        "nn": NNEnsemble(5, loss="l1", embeddings=True),
-        "sim": GameSimulator(),
+        "hybrid": LightGBM("regression_l1", hybrid=True, features=features),
+        "nn": NNEnsemble(5, loss="l1", embeddings=True, features=features),
+        "sim": GameSimulator(features=features),
     }
 
 
 class Blend:
-    def __init__(self, weights):
+    def __init__(self, weights, features=None):
         self.weights = weights                     # e.g. {"hybrid": 0.4, "nn": 0.4, "sim": 0.2}
+        self.features = features
 
     def fit(self, train):
-        self.components = {k: m.fit(train) for k, m in make_components().items() if self.weights.get(k, 0) > 0}
+        parts = make_components(self.__dict__.get("features")).items()
+        self.components = {k: m.fit(train) for k, m in parts if self.weights.get(k, 0) > 0}
         return self
 
     def predict(self, df):
